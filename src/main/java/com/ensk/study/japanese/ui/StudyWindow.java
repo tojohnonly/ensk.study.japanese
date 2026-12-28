@@ -1,0 +1,828 @@
+package com.ensk.study.japanese.ui;
+
+import com.ensk.study.japanese.config.EsjConfig;
+import com.ensk.study.japanese.entity.VocabularyEntry;
+import com.ensk.study.japanese.service.VocabularyRepository;
+
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.InputMap;
+import javax.swing.JComponent;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.KeyStroke;
+import javax.swing.SwingConstants;
+import javax.swing.Timer;
+import javax.swing.WindowConstants;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.List;
+
+public class StudyWindow extends JFrame {
+
+    private static final long NANOS_PER_SECOND = 1_000_000_000L;
+    private static final int TIMER_TICK_MILLISECONDS = 100;
+    private static final Color BACKGROUND_COLOR = new Color(63, 63, 63);
+    private static final Color FOREGROUND_COLOR = Color.WHITE;
+    private static final Color ERROR_COLOR = new Color(255, 154, 154);
+
+    private final VocabularyRepository repository;
+    private final EsjConfig config;
+    private final int displaySeconds;
+    private final JPanel contentPanel = new JPanel(new GridBagLayout());
+    private final JPanel footerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
+    private final JPanel vocabularyPanel = new JPanel();
+    private final List<StudyVisit> history = new ArrayList<>();
+    private final JLabel wordLabel = new JLabel("", SwingConstants.CENTER);
+    private final JLabel detailLabel = new JLabel("", SwingConstants.CENTER);
+    private final JLabel errorLabel = new JLabel("", SwingConstants.CENTER);
+    private final JLabel countdownLabel = new JLabel("", SwingConstants.RIGHT);
+    private final Timer timer;
+
+    private StudyVisit currentVisit;
+    private int historyIndex;
+    private long deadlineNanos;
+    private boolean paused;
+    private boolean minimized;
+    private boolean closed;
+    private boolean persistenceFailed;
+    private String displayError = "";
+
+    /**
+     * 创建居中显示日语词汇的桌面窗口并启动每个词的独立倒计时。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param repository 已打开且经过校验的 SQLite 词库
+     * @param config 有效展示时长配置
+     * @param firstEntry 第一个显示的词汇
+     */
+    public StudyWindow(VocabularyRepository repository, EsjConfig config, VocabularyEntry firstEntry) {
+        super("Ensk's Japanese");
+        this.repository = repository;
+        this.config = config;
+        this.displaySeconds = config.getDisplaySeconds();
+        this.history.add(new StudyVisit(firstEntry, displaySeconds));
+        this.currentVisit = history.get(0);
+        this.timer = new Timer(TIMER_TICK_MILLISECONDS, event -> this.updateCountdown());
+
+        this.createContent();
+        this.registerKeyboardShortcuts();
+        this.addComponentListener(new ComponentAdapter() {
+            /**
+             * 窗口尺寸改变时更新日语明细的最大换行宽度。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 窗口尺寸事件
+             */
+            @Override
+            public void componentResized(ComponentEvent event) {
+                StudyWindow.this.refreshDetailWrapping();
+            }
+
+            /**
+             * 窗口完成首次屏幕布局后重新计算明细字号和可显示高度。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 窗口首次显示事件
+             */
+            @Override
+            public void componentShown(ComponentEvent event) {
+                StudyWindow.this.refreshDetailWrapping();
+            }
+        });
+        this.addWindowListener(new WindowAdapter() {
+            /**
+             * 窗口最小化或恢复时冻结或恢复正在走的学习倒计时。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 窗口状态事件
+             */
+            @Override
+            public void windowStateChanged(WindowEvent event) {
+                StudyWindow.this.updateWindowVisibility(event.getNewState());
+            }
+
+            /**
+             * 使用 ESC 相同的关闭处理释放计时器和词库连接。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 窗口关闭事件
+             */
+            @Override
+            public void windowClosing(WindowEvent event) {
+                StudyWindow.this.closeWindow();
+            }
+        });
+
+        this.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        this.setMinimumSize(new Dimension(240, 150));
+        this.setSize(360, 210);
+        this.setLocationRelativeTo(null);
+        this.refreshPresentation();
+        this.startCurrentVisit();
+    }
+
+    /**
+     * 创建独立的故障提示窗口，显示配置或 SQLite 启动失败原因。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param message 配置、数据库或词库错误的描述
+     */
+    public static void showStartupError(String message) {
+        StudyWindow.showStartupError(message, "Yu Gothic UI");
+    }
+
+    /**
+     * 显示应用启动错误，并使用当前选定的界面字体。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param message 错误窗口需要显示的内容
+     * @param displayFontFamily 已配置的界面字体系列名称
+     */
+    public static void showStartupError(String message, String displayFontFamily) {
+        JFrame errorWindow = new JFrame("Ensk's Japanese");
+        errorWindow.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
+        errorWindow.setLayout(new BorderLayout());
+        errorWindow.getContentPane().setBackground(BACKGROUND_COLOR);
+
+        JLabel errorLabel = new JLabel(
+                "<html><div style='text-align:center;width:420px'>"
+                        + StudyWindow.escapeHtml(message)
+                        + "</div></html>",
+                SwingConstants.CENTER);
+        errorLabel.setForeground(FOREGROUND_COLOR);
+        String fontFamily = null == displayFontFamily || displayFontFamily.isBlank()
+                ? "Yu Gothic UI"
+                : displayFontFamily;
+        errorLabel.setFont(new Font(fontFamily, Font.PLAIN, 16));
+        errorLabel.setBorder(BorderFactory.createEmptyBorder(32, 24, 32, 24));
+        errorWindow.add(errorLabel, BorderLayout.CENTER);
+        errorWindow.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke("ESCAPE"), "closeStartupError");
+        errorWindow.getRootPane().getActionMap().put("closeStartupError", new AbstractAction() {
+            /**
+             * 使用 ESC 关闭不能启动学习的错误提示窗口。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 按键事件
+             */
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                errorWindow.dispose();
+            }
+        });
+        errorWindow.setMinimumSize(new Dimension(480, 190));
+        errorWindow.pack();
+        errorWindow.setLocationRelativeTo(null);
+        errorWindow.setVisible(true);
+    }
+
+    /**
+     * 按词汇软件的深灰风格组装正中央的词汇和右下角倒计时。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void createContent() {
+        JPanel content = this.contentPanel;
+        content.setOpaque(true);
+        content.setBackground(BACKGROUND_COLOR);
+        content.setBorder(BorderFactory.createEmptyBorder(28, 32, 14, 32));
+
+        JPanel vocabulary = this.vocabularyPanel;
+        vocabulary.setLayout(new BoxLayout(vocabulary, BoxLayout.Y_AXIS));
+        vocabulary.setOpaque(false);
+
+        wordLabel.setAlignmentX(CENTER_ALIGNMENT);
+        wordLabel.setForeground(FOREGROUND_COLOR);
+        wordLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getWordFontSize()));
+
+        detailLabel.setAlignmentX(CENTER_ALIGNMENT);
+        detailLabel.setForeground(FOREGROUND_COLOR);
+        detailLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getDetailFontSize()));
+        detailLabel.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
+
+        errorLabel.setAlignmentX(CENTER_ALIGNMENT);
+        errorLabel.setForeground(ERROR_COLOR);
+        errorLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getDetailFontSize()));
+        errorLabel.setBorder(BorderFactory.createEmptyBorder(6, 4, 0, 4));
+        errorLabel.setVisible(false);
+
+        vocabulary.add(wordLabel);
+        vocabulary.add(detailLabel);
+        vocabulary.add(errorLabel);
+
+        GridBagConstraints constraints = new GridBagConstraints();
+        constraints.gridx = 0;
+        constraints.gridy = 0;
+        constraints.weightx = 1;
+        constraints.weighty = 1;
+        constraints.fill = GridBagConstraints.HORIZONTAL;
+        content.add(vocabulary, constraints);
+
+        JPanel footer = this.footerPanel;
+        footer.setOpaque(true);
+        footer.setBackground(BACKGROUND_COLOR);
+        footer.setBorder(BorderFactory.createEmptyBorder(0, 6, 5, 8));
+
+        countdownLabel.setForeground(new Color(225, 225, 225));
+        countdownLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getCountdownFontSize()));
+        footer.add(countdownLabel);
+        footer.add(Box.createHorizontalStrut(2));
+
+        this.setLayout(new BorderLayout());
+        this.add(content, BorderLayout.CENTER);
+        this.add(footer, BorderLayout.SOUTH);
+    }
+
+    /**
+     * 在窗口获得焦点时注册暂停、退出和历史导航快捷键。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void registerKeyboardShortcuts() {
+        InputMap inputMap = this.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
+        inputMap.put(KeyStroke.getKeyStroke("SPACE"), "toggleStudyPause");
+        inputMap.put(KeyStroke.getKeyStroke("ESCAPE"), "closeStudy");
+        inputMap.put(KeyStroke.getKeyStroke("LEFT"), "previousWord");
+        inputMap.put(KeyStroke.getKeyStroke("RIGHT"), "nextWord");
+
+        this.getRootPane().getActionMap().put("toggleStudyPause", new AbstractAction() {
+            /**
+             * 切换当前词汇的暂停状态，不记录尚未完成的展示。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 快捷键事件
+             */
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                StudyWindow.this.togglePause();
+            }
+        });
+        this.getRootPane().getActionMap().put("closeStudy", new AbstractAction() {
+            /**
+             * 关闭学习窗口并释放 SQLite 数据库连接。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 快捷键事件
+             */
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                StudyWindow.this.closeWindow();
+            }
+        });
+        this.getRootPane().getActionMap().put("previousWord", new AbstractAction() {
+            /**
+             * 回看一条此前展示的词汇，重新开始该词的完整倒计时。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 快捷键事件
+             */
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                StudyWindow.this.showPreviousVisit();
+            }
+        });
+        this.getRootPane().getActionMap().put("nextWord", new AbstractAction() {
+            /**
+             * 沿历史前进，或按当前数据库次数抽取下一条不同词汇。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/28
+             * @version 1.0.0
+             * @param event 快捷键事件
+             */
+            @Override
+            public void actionPerformed(ActionEvent event) {
+                StudyWindow.this.showNextVisit();
+            }
+        });
+    }
+
+    /**
+     * 更新窗口最小化状态，离开最小化时从冻结的剩余时间继续。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param windowState JFrame 当前窗口状态位掩码
+     */
+    private void updateWindowVisibility(int windowState) {
+        boolean newlyMinimized = (windowState & ICONIFIED) != 0;
+        if (this.minimized == newlyMinimized) {
+            return;
+        }
+        if (newlyMinimized) {
+            this.freezeCountdown();
+            this.minimized = true;
+        } else {
+            this.minimized = false;
+            this.startCurrentVisit();
+        }
+    }
+
+    /**
+     * 在剩余时间走完后只记一次完整展示次数，并自动前进。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void updateCountdown() {
+        if (this.closed || this.paused || this.minimized || this.persistenceFailed) {
+            return;
+        }
+        this.currentVisit.remainingNanos = this.deadlineNanos - System.nanoTime();
+        if (this.currentVisit.remainingNanos > 0) {
+            this.refreshCountdown();
+            return;
+        }
+
+        this.currentVisit.remainingNanos = 0;
+        this.timer.stop();
+        try {
+            this.currentVisit.counted = true;
+            VocabularyEntry updatedEntry = repository.incrementTimes(this.currentVisit.entry);
+            this.updateHistoryTimes(updatedEntry);
+            this.advanceAfterCompletion();
+        } catch (Exception e) {
+            this.showPersistenceFailure(e);
+        }
+    }
+
+    /**
+     * 同步本次成功写入的次数到同一进程中保存的全部历史条目。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param updatedEntry SQLite 已确认更新的词汇
+     */
+    private void updateHistoryTimes(VocabularyEntry updatedEntry) {
+        for (StudyVisit visit : history) {
+            if (visit.entry.getId() == updatedEntry.getId()) {
+                visit.entry = updatedEntry;
+            }
+        }
+    }
+
+    /**
+     * 完成计数后沿已有历史前进，或者依照更新后的词库次数抽取新词。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void advanceAfterCompletion() {
+        if (this.historyIndex + 1 < history.size()) {
+            this.historyIndex++;
+            this.currentVisit = history.get(this.historyIndex);
+            this.currentVisit.restart(displaySeconds);
+        } else {
+            this.drawAndAppendNextEntry();
+        }
+        this.refreshPresentation();
+        this.startCurrentVisit();
+    }
+
+    /**
+     * 向左回看一次展示记录，重新播放完整时长但保留窗口暂停状态。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void showPreviousVisit() {
+        if (this.closed || this.persistenceFailed || this.historyIndex == 0) {
+            return;
+        }
+        this.timer.stop();
+        this.historyIndex--;
+        this.currentVisit = history.get(this.historyIndex);
+        this.currentVisit.restart(displaySeconds);
+        this.refreshPresentation();
+        this.startCurrentVisit();
+    }
+
+    /**
+     * 向右沿历史前进，抵达末尾后按最新次数抽取下一条词汇。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void showNextVisit() {
+        if (this.closed || this.persistenceFailed) {
+            return;
+        }
+        this.timer.stop();
+        if (this.historyIndex + 1 < history.size()) {
+            this.historyIndex++;
+            this.currentVisit = history.get(this.historyIndex);
+            this.currentVisit.restart(displaySeconds);
+        } else {
+            this.drawAndAppendNextEntry();
+        }
+        this.refreshPresentation();
+        this.startCurrentVisit();
+    }
+
+    /**
+     * 从数据库重新读取次数并追加一条避开当前词汇的新展示记录。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void drawAndAppendNextEntry() {
+        try {
+            List<VocabularyEntry> entries = repository.findAll();
+            VocabularyEntry nextEntry = repository.pickNext(entries, currentVisit.entry.getId());
+            this.history.subList(this.historyIndex + 1, this.history.size()).clear();
+            this.currentVisit = new StudyVisit(nextEntry, displaySeconds);
+            this.history.add(this.currentVisit);
+            this.historyIndex++;
+        } catch (Exception e) {
+            this.showPersistenceFailure(e);
+        }
+    }
+
+    /**
+     * 暂停当前倒计时或从已冻结的剩余时间恢复学习。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void togglePause() {
+        if (this.closed || this.persistenceFailed) {
+            return;
+        }
+        this.paused = !this.paused;
+        if (this.paused) {
+            this.freezeCountdown();
+        } else {
+            this.startCurrentVisit();
+        }
+        this.refreshCountdown();
+    }
+
+    /**
+     * 精确保留当前词汇暂停或最小化瞬间尚未经过的纳秒数。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void freezeCountdown() {
+        if (this.timer.isRunning()) {
+            this.currentVisit.remainingNanos = Math.max(0, this.deadlineNanos - System.nanoTime());
+            this.timer.stop();
+        }
+    }
+
+    /**
+     * 未暂停且窗口还原时按剩余时间启动当前词的倒计时。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void startCurrentVisit() {
+        if (this.closed || this.paused || this.minimized || this.persistenceFailed || this.currentVisit.counted) {
+            return;
+        }
+        this.deadlineNanos = System.nanoTime() + this.currentVisit.remainingNanos;
+        this.timer.start();
+        this.refreshCountdown();
+    }
+
+    /**
+     * 更新中央词汇文字，并重新计算长明细的居中换行宽度。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void refreshPresentation() {
+        this.wordLabel.setText(this.currentVisit.entry.getWord());
+        this.displayError = "";
+        this.refreshDetailWrapping();
+        this.errorLabel.setText("");
+        this.errorLabel.setVisible(false);
+        this.refreshCountdown();
+        this.revalidate();
+        this.repaint();
+    }
+
+    /**
+     * 依据窗口宽度重新排版并居中显示当前词汇的原始明细。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void refreshDetailWrapping() {
+        float scale = Math.max(0.35f, Math.min(1f, Math.min(this.getWidth() / 360f, this.getHeight() / 210f)));
+        int detailWidth = Math.max(160, Math.min(920, this.getWidth() - 72));
+        int wordFontSize = Math.max(1, Math.round(this.config.getWordFontSize() * scale));
+        int errorFontSize = Math.max(1, Math.round(this.config.getDetailFontSize() * 0.7f * scale));
+        int countdownFontSize = Math.max(1, Math.round(this.config.getCountdownFontSize() * scale));
+
+        // 缩放单词、明细和计时字体，并按窗口宽度重新计算各区域留白
+        int availableWordWidth = Math.max(100, this.getWidth() - 80);
+        while (wordFontSize > 1) {
+            Font wordFont = new Font(this.config.getDisplayFontFamily(), Font.PLAIN, wordFontSize);
+            this.wordLabel.setFont(wordFont);
+            if (this.wordLabel.getFontMetrics(wordFont).stringWidth(this.currentVisit.entry.getWord())
+                    <= availableWordWidth) {
+                break;
+            }
+            wordFontSize--;
+        }
+        this.wordLabel.setFont(new Font(this.config.getDisplayFontFamily(), Font.PLAIN, wordFontSize));
+        this.detailLabel.setBorder(BorderFactory.createEmptyBorder(Math.max(2, Math.round(4 * scale)), 0, 0, 0));
+        this.errorLabel.setFont(new Font(this.config.getDisplayFontFamily(), Font.PLAIN, errorFontSize));
+        this.errorLabel.setBorder(BorderFactory.createEmptyBorder(Math.max(3, Math.round(12 * scale)),
+                Math.max(2, Math.round(8 * scale)), 0, Math.max(2, Math.round(8 * scale))));
+        this.countdownLabel.setFont(new Font(this.config.getDisplayFontFamily(), Font.PLAIN, countdownFontSize));
+        this.contentPanel.setBorder(BorderFactory.createEmptyBorder(Math.max(2, Math.round(6 * scale)),
+                Math.max(6, Math.round(16 * scale)), Math.max(3, Math.round(8 * scale)),
+                Math.max(6, Math.round(16 * scale))));
+        this.footerPanel.setBorder(BorderFactory.createEmptyBorder(0, Math.max(4, Math.round(12 * scale)),
+                Math.max(2, Math.round(6 * scale)), Math.max(5, Math.round(16 * scale))));
+
+        this.errorLabel.setText(StudyWindow.formatDetail(this.displayError, detailWidth,
+                this.errorLabel.getFontMetrics(this.errorLabel.getFont())));
+
+        if (this.isShowing()) {
+            int contentHeight = this.contentPanel.getHeight();
+            int availableHeight = contentHeight - this.contentPanel.getInsets().top - this.contentPanel.getInsets().bottom
+                    - this.wordLabel.getPreferredSize().height - this.detailLabel.getInsets().top
+                    - (this.errorLabel.isVisible() ? this.errorLabel.getPreferredSize().height : 0) - 2;
+            this.fitDetailFont(detailWidth, availableHeight);
+        } else {
+            // 首次显示前只设置配置字号，避免 Swing 未完成窗口布局时用临时高度缩小明细
+            Font configuredDetailFont = new Font(this.config.getDisplayFontFamily(), Font.PLAIN,
+                    this.config.getDetailFontSize());
+            this.detailLabel.setFont(configuredDetailFont);
+            this.detailLabel.setText(StudyWindow.formatDetail(this.currentVisit.entry.getDetail(), detailWidth,
+                    this.detailLabel.getFontMetrics(configuredDetailFont)));
+        }
+        this.revalidate();
+        this.repaint();
+    }
+
+    /**
+     * 优先保留配置字号，只有完整折行后的明细高度超出可用空间时才逐级缩字。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param detailWidth 折行文字的可用宽度
+     * @param availableHeight 折行文字的可用高度
+     */
+    private void fitDetailFont(int detailWidth, int availableHeight) {
+        int fontSize = this.config.getDetailFontSize();
+        while (true) {
+            Font detailFont = new Font(this.config.getDisplayFontFamily(), Font.PLAIN, fontSize);
+            this.detailLabel.setFont(detailFont);
+            this.detailLabel.setText(StudyWindow.formatDetail(this.currentVisit.entry.getDetail(), detailWidth,
+                    this.detailLabel.getFontMetrics(detailFont)));
+
+            // 先检查原字号折行后的完整高度，再决定是否需要缩小字号
+            if (this.detailLabel.getPreferredSize().height <= availableHeight || fontSize == 1) {
+                return;
+            }
+            fontSize--;
+        }
+    }
+
+    /**
+     * 按选中字体绘制的实际像素宽度换行，再转义词汇明细后用于界面居中显示。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param detail 原始数据库明细
+     * @param width 明细最大显示宽度
+     * @param fontMetrics 当前字号和字体的文字宽度测量器
+     * @return 已转义和换行的居中 HTML 内容
+     */
+    private static String formatDetail(String detail, int width, FontMetrics fontMetrics) {
+        String normalizedDetail = detail
+                .replace("\r\n", "\n")
+                .replace("\r", "\n");
+        StringBuilder formattedDetail = new StringBuilder("<html><div style='text-align:center'>");
+        StringBuilder line = new StringBuilder();
+        int lineWidth = 0;
+        int maximumWidth = Math.max(1, width);
+        for (int characterIndex = 0; characterIndex < normalizedDetail.length();) {
+            int codePoint = normalizedDetail.codePointAt(characterIndex);
+            characterIndex += Character.charCount(codePoint);
+            if ('\n' == codePoint) {
+                formattedDetail.append(StudyWindow.escapeHtml(line.toString())).append("<br>");
+                line.setLength(0);
+                lineWidth = 0;
+                continue;
+            }
+
+            String character = new String(Character.toChars(codePoint));
+            int characterWidth = fontMetrics.stringWidth(character);
+            if (line.length() > 0 && lineWidth + characterWidth > maximumWidth) {
+                formattedDetail.append(StudyWindow.escapeHtml(line.toString())).append("<br>");
+                line.setLength(0);
+                lineWidth = 0;
+            }
+            line.append(character);
+            lineWidth += characterWidth;
+        }
+        return formattedDetail.append(StudyWindow.escapeHtml(line.toString())).append("</div></html>").toString();
+    }
+
+    /**
+     * 安全转义来自数据库的 HTML 保留字符，保持词汇原样显示。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param value 要展示的单词或错误信息
+     * @return 可安全放入 Swing HTML 标签的文本
+     */
+    private static String escapeHtml(String value) {
+        return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /**
+     * 显示暂停前保留的剩余秒数和运行中的向上取整秒数。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void refreshCountdown() {
+        long remainingNanos = this.currentVisit.remainingNanos;
+        if (this.timer.isRunning()) {
+            remainingNanos = Math.max(0, this.deadlineNanos - System.nanoTime());
+            this.currentVisit.remainingNanos = remainingNanos;
+        }
+        long remainingSeconds = (remainingNanos + NANOS_PER_SECOND - 1) / NANOS_PER_SECOND;
+        this.countdownLabel.setText(Long.toString(remainingSeconds));
+    }
+
+    /**
+     * 停止自动轮播并在当前中央内容下显示数据库写入或抽词失败原因。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param exception 抽词或数据库写入错误
+     */
+    private void showPersistenceFailure(Exception exception) {
+        this.persistenceFailed = true;
+        this.paused = true;
+        this.timer.stop();
+        String message = exception.getMessage();
+        this.displayError = "学习已暂停：" + (null == message ? exception.getClass().getSimpleName() : message);
+        this.errorLabel.setVisible(true);
+        this.refreshDetailWrapping();
+        this.refreshCountdown();
+    }
+
+    /**
+     * 停止 Swing 计时器并释放 SQLite 连接，关闭当前学习窗口。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void closeWindow() {
+        if (this.closed) {
+            return;
+        }
+        this.closed = true;
+        this.timer.stop();
+        try {
+            this.repository.close();
+        } catch (Exception e) {
+            System.err.println("关闭日语词库失败：" + e.getMessage());
+        }
+        this.dispose();
+    }
+
+    /**
+     * 持有一条历史展示记录及当前这轮展示需要完成的倒计时。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private static class StudyVisit {
+
+        private VocabularyEntry entry;
+        private long remainingNanos;
+        private boolean counted;
+
+        /**
+         * 初始化一次独立的词汇展示及其完整剩余时间。
+         * <p>
+         *
+         * @author Codex
+         * @date 2026/12/28
+         * @version 1.0.0
+         * @param entry 此次显示的词汇记录
+         * @param displaySeconds 本轮完整展示时长，单位为秒
+         */
+        private StudyVisit(VocabularyEntry entry, int displaySeconds) {
+            this.entry = entry;
+            this.restart(displaySeconds);
+        }
+
+        /**
+         * 在历史导航后重置完整时长和本轮是否计过次数。
+         * <p>
+         *
+         * @author Codex
+         * @date 2026/12/28
+         * @version 1.0.0
+         * @param displaySeconds 本轮完整展示时长，单位为秒
+         */
+        private void restart(int displaySeconds) {
+            this.remainingNanos = displaySeconds * NANOS_PER_SECOND;
+            this.counted = false;
+        }
+    }
+}
