@@ -1,5 +1,6 @@
 package com.ensk.study.japanese.config;
 
+import java.awt.Color;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -13,6 +14,8 @@ public class EsjConfig {
     private static final int DEFAULT_DETAIL_FONT_SIZE = 10;
     private static final int DEFAULT_COUNTDOWN_FONT_SIZE = 8;
     private static final int MAX_FONT_SIZE = 200;
+    private static final Color DEFAULT_BACKGROUND_COLOR = new Color(41, 41, 41);
+    private static final Color DEFAULT_TEXT_COLOR = Color.WHITE;
     private static final Path DEFAULT_DB_PATH = Path.of("japanese.db").toAbsolutePath().normalize();
 
     private final Path databasePath;
@@ -21,6 +24,8 @@ public class EsjConfig {
     private final int detailFontSize;
     private final int countdownFontSize;
     private final String displayFontFamily;
+    private final Color backgroundColor;
+    private final Color textColor;
 
     /**
      * 保存本次运行使用的数据库路径和展示时长。
@@ -35,15 +40,19 @@ public class EsjConfig {
      * @param detailFontSize 明细字号
      * @param countdownFontSize 倒计时字号
      * @param displayFontFamily 界面字体系列名称
+     * @param backgroundColor 主界面背景颜色
+     * @param textColor 主界面文字颜色
      */
     private EsjConfig(Path databasePath, int displaySeconds, int wordFontSize, int detailFontSize,
-                      int countdownFontSize, String displayFontFamily) {
+                      int countdownFontSize, String displayFontFamily, Color backgroundColor, Color textColor) {
         this.databasePath = databasePath;
         this.displaySeconds = displaySeconds;
         this.wordFontSize = wordFontSize;
         this.detailFontSize = detailFontSize;
         this.countdownFontSize = countdownFontSize;
         this.displayFontFamily = displayFontFamily;
+        this.backgroundColor = backgroundColor;
+        this.textColor = textColor;
     }
 
     /**
@@ -88,8 +97,10 @@ public class EsjConfig {
         if (displayFontFamily.isEmpty()) {
             throw new IllegalArgumentException("display.font.family 不能为空。");
         }
+        Color backgroundColor = EsjConfig.readColor(properties, "display.background.color", DEFAULT_BACKGROUND_COLOR);
+        Color textColor = EsjConfig.readColor(properties, "display.text.color", DEFAULT_TEXT_COLOR);
         return new EsjConfig(Path.of(databasePath).toAbsolutePath().normalize(), displaySeconds,
-                wordFontSize, detailFontSize, countdownFontSize, displayFontFamily);
+                wordFontSize, detailFontSize, countdownFontSize, displayFontFamily, backgroundColor, textColor);
     }
 
     /**
@@ -116,6 +127,52 @@ public class EsjConfig {
             throw new IllegalArgumentException(propertyName + " 必须是 1 到 " + MAX_FONT_SIZE + " 之间的整数。");
         }
         return fontSize;
+    }
+
+    /**
+     * 从 RGB 配置读取颜色，并验证三个通道都处于有效范围。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param properties 已加载的 UTF-8 配置
+     * @param propertyPrefix RGB 颜色配置的前缀
+     * @param defaultColor 未配置时使用的颜色
+     * @return 已校验的配置颜色
+     * @throws IllegalArgumentException RGB 通道配置不是 0 到 255 之间的整数
+     */
+    private static Color readColor(Properties properties, String propertyPrefix, Color defaultColor) {
+        int red = EsjConfig.readColorChannel(properties, propertyPrefix + ".red", defaultColor.getRed());
+        int green = EsjConfig.readColorChannel(properties, propertyPrefix + ".green", defaultColor.getGreen());
+        int blue = EsjConfig.readColorChannel(properties, propertyPrefix + ".blue", defaultColor.getBlue());
+        return new Color(red, green, blue);
+    }
+
+    /**
+     * 读取单个 RGB 颜色通道并验证其取值范围。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @param properties 已加载的 UTF-8 配置
+     * @param propertyName 颜色通道配置名称
+     * @param defaultValue 通道默认值
+     * @return 0 到 255 之间的颜色通道值
+     * @throws IllegalArgumentException 通道配置不是 0 到 255 之间的整数
+     */
+    private static int readColorChannel(Properties properties, String propertyName, int defaultValue) {
+        int channelValue;
+        try {
+            channelValue = Integer.parseInt(properties.getProperty(propertyName, Integer.toString(defaultValue)).trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(propertyName + " 必须是 0 到 255 之间的整数。", e);
+        }
+        if (channelValue < 0 || channelValue > 255) {
+            throw new IllegalArgumentException(propertyName + " 必须是 0 到 255 之间的整数。");
+        }
+        return channelValue;
     }
 
     /**
@@ -207,5 +264,31 @@ public class EsjConfig {
      */
     public String getDisplayFontFamily() {
         return displayFontFamily;
+    }
+
+    /**
+     * 返回学习窗口与文字区域使用的配置背景颜色。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @return 主窗口 RGB 背景颜色
+     */
+    public Color getBackgroundColor() {
+        return backgroundColor;
+    }
+
+    /**
+     * 返回单词、明细和倒计时的配置文字颜色。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @return 主窗口 RGB 文字颜色
+     */
+    public Color getTextColor() {
+        return textColor;
     }
 }

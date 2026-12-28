@@ -4,6 +4,7 @@ import com.ensk.study.japanese.config.EsjConfig;
 import com.ensk.study.japanese.entity.VocabularyEntry;
 import com.ensk.study.japanese.service.VocabularyRepository;
 
+import javax.imageio.ImageIO;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -26,22 +27,29 @@ import java.awt.FontMetrics;
 import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Image;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import javax.imageio.ImageIO;
 
 public class StudyWindow extends JFrame {
 
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
     private static final int TIMER_TICK_MILLISECONDS = 100;
-    private static final Color BACKGROUND_COLOR = new Color(63, 63, 63);
+    private static final Color BACKGROUND_COLOR = new Color(41, 41, 41);
     private static final Color FOREGROUND_COLOR = Color.WHITE;
-    private static final Color ERROR_COLOR = new Color(255, 154, 154);
 
     private final VocabularyRepository repository;
     private final EsjConfig config;
@@ -75,12 +83,14 @@ public class StudyWindow extends JFrame {
      * @param repository 已打开且经过校验的 SQLite 词库
      * @param config 有效展示时长配置
      * @param firstEntry 第一个显示的词汇
+ * @throws IOException 当前目录的应用图标缺失或无法解码
      */
-    public StudyWindow(VocabularyRepository repository, EsjConfig config, VocabularyEntry firstEntry) {
+    public StudyWindow(VocabularyRepository repository, EsjConfig config, VocabularyEntry firstEntry) throws IOException {
         super("Ensk's Japanese");
         this.repository = repository;
         this.config = config;
         this.displaySeconds = config.getDisplaySeconds();
+        this.setIconImage(StudyWindow.loadApplicationIcon());
         this.history.add(new StudyVisit(firstEntry, displaySeconds));
         this.currentVisit = history.get(0);
         this.timer = new Timer(TIMER_TICK_MILLISECONDS, event -> this.updateCountdown());
@@ -152,6 +162,59 @@ public class StudyWindow extends JFrame {
         this.positionBottomRight();
         this.refreshPresentation();
         this.startCurrentVisit();
+    }
+
+    /**
+     * 读取当前启动目录的 app.ico 并载入分辨率最高的嵌入图像。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     * @return Windows 桌面窗口与任务栏可使用的应用图标
+     * @throws IOException 图标不存在、ICO 目录无效或图像无法解码
+     */
+    private static Image loadApplicationIcon() throws IOException {
+        Path iconPath = Path.of("app.ico");
+        if (Files.notExists(iconPath)) {
+            throw new IOException("未找到应用图标：" + iconPath.toAbsolutePath());
+        }
+        byte[] iconBytes = Files.readAllBytes(iconPath);
+        if (iconBytes.length < 22) {
+            throw new IOException("应用图标不是有效的 ICO 文件：" + iconPath.toAbsolutePath());
+        }
+
+        ByteBuffer directory = ByteBuffer.wrap(iconBytes).order(ByteOrder.LITTLE_ENDIAN);
+        int imageCount = Short.toUnsignedInt(directory.getShort(4));
+        if (Short.toUnsignedInt(directory.getShort(0)) != 0 || Short.toUnsignedInt(directory.getShort(2)) != 1
+                || imageCount == 0 || 6L + imageCount * 16L > iconBytes.length) {
+            throw new IOException("应用图标的 ICO 目录无效：" + iconPath.toAbsolutePath());
+        }
+
+        int bestImageEntry = 6;
+        int bestImageArea = 0;
+        for (int entryIndex = 0; entryIndex < imageCount; entryIndex++) {
+            int entryOffset = 6 + entryIndex * 16;
+            int width = Byte.toUnsignedInt(iconBytes[entryOffset]);
+            int height = Byte.toUnsignedInt(iconBytes[entryOffset + 1]);
+            int imageArea = (width == 0 ? 256 : width) * (height == 0 ? 256 : height);
+            if (imageArea > bestImageArea) {
+                bestImageArea = imageArea;
+                bestImageEntry = entryOffset;
+            }
+        }
+
+        long imageLength = Integer.toUnsignedLong(directory.getInt(bestImageEntry + 8));
+        long imageOffset = Integer.toUnsignedLong(directory.getInt(bestImageEntry + 12));
+        if (imageLength == 0 || imageOffset + imageLength > iconBytes.length || imageLength > Integer.MAX_VALUE
+                || imageOffset > Integer.MAX_VALUE) {
+            throw new IOException("应用图标的 ICO 图像数据无效：" + iconPath.toAbsolutePath());
+        }
+        Image image = ImageIO.read(new ByteArrayInputStream(iconBytes, (int) imageOffset, (int) imageLength));
+        if (null == image) {
+            throw new IOException("无法解码应用图标：" + iconPath.toAbsolutePath());
+        }
+        return image;
     }
 
     /**
@@ -229,7 +292,7 @@ public class StudyWindow extends JFrame {
     private void createContent() {
         JPanel content = this.contentPanel;
         content.setOpaque(true);
-        content.setBackground(BACKGROUND_COLOR);
+        content.setBackground(this.config.getBackgroundColor());
         content.setBorder(BorderFactory.createEmptyBorder(28, 32, 14, 32));
 
         JPanel vocabulary = this.vocabularyPanel;
@@ -237,16 +300,16 @@ public class StudyWindow extends JFrame {
         vocabulary.setOpaque(false);
 
         wordLabel.setAlignmentX(CENTER_ALIGNMENT);
-        wordLabel.setForeground(FOREGROUND_COLOR);
+        wordLabel.setForeground(this.config.getTextColor());
         wordLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getWordFontSize()));
 
         detailLabel.setAlignmentX(CENTER_ALIGNMENT);
-        detailLabel.setForeground(FOREGROUND_COLOR);
+        detailLabel.setForeground(this.config.getTextColor());
         detailLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getDetailFontSize()));
         detailLabel.setBorder(BorderFactory.createEmptyBorder(10, 0, 0, 0));
 
         errorLabel.setAlignmentX(CENTER_ALIGNMENT);
-        errorLabel.setForeground(ERROR_COLOR);
+        errorLabel.setForeground(this.config.getTextColor());
         errorLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getDetailFontSize()));
         errorLabel.setBorder(BorderFactory.createEmptyBorder(6, 4, 0, 4));
         errorLabel.setVisible(false);
@@ -265,10 +328,10 @@ public class StudyWindow extends JFrame {
 
         JPanel footer = this.footerPanel;
         footer.setOpaque(true);
-        footer.setBackground(BACKGROUND_COLOR);
+        footer.setBackground(this.config.getBackgroundColor());
         footer.setBorder(BorderFactory.createEmptyBorder(0, 6, 5, 8));
 
-        countdownLabel.setForeground(new Color(225, 225, 225));
+        countdownLabel.setForeground(this.config.getTextColor());
         countdownLabel.setFont(new Font(config.getDisplayFontFamily(), Font.PLAIN, config.getCountdownFontSize()));
         footer.add(countdownLabel);
         footer.add(Box.createHorizontalStrut(2));
@@ -365,7 +428,7 @@ public class StudyWindow extends JFrame {
      */
     private void positionBottomRight() {
         Rectangle usableBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
-        int margin = 16;
+        int margin = 56;
         int x = Math.max(usableBounds.x, usableBounds.x + usableBounds.width - this.getWidth() - margin);
         int y = Math.max(usableBounds.y, usableBounds.y + usableBounds.height - this.getHeight() - margin);
         this.setLocation(x, y);
