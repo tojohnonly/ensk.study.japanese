@@ -23,8 +23,10 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -147,7 +149,7 @@ public class StudyWindow extends JFrame {
         this.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         this.setMinimumSize(new Dimension(240, 150));
         this.setSize(360, 210);
-        this.setLocationRelativeTo(null);
+        this.positionBottomRight();
         this.refreshPresentation();
         this.startCurrentVisit();
     }
@@ -351,6 +353,22 @@ public class StudyWindow extends JFrame {
                 StudyWindow.this.showNextVisit();
             }
         });
+    }
+
+    /**
+     * 将学习窗口放在主屏幕不与任务栏重叠的右下角。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/28
+     * @version 1.0.0
+     */
+    private void positionBottomRight() {
+        Rectangle usableBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int margin = 16;
+        int x = Math.max(usableBounds.x, usableBounds.x + usableBounds.width - this.getWidth() - margin);
+        int y = Math.max(usableBounds.y, usableBounds.y + usableBounds.height - this.getHeight() - margin);
+        this.setLocation(x, y);
     }
 
     /**

@@ -1,6 +1,6 @@
 # ensk.study.japanese
 
-桌面日语词汇学习应用，使用 Java 11、Swing 和 SQLite。窗口标题为 Ensk's Japanese，初始尺寸为 360 × 210 像素。界面沿用 ensk.study.vocabulary 的深灰背景与白色文字，单词和明细显示在正中央，右下角仅显示剩余秒数数字。
+桌面日语词汇学习应用，使用 Java 11、Swing 和 SQLite。窗口标题为 Ensk's Japanese，初始尺寸为 360 × 210 像素，启动后显示在主屏幕右下角。界面沿用 ensk.study.vocabulary 的深灰背景与白色文字，单词和明细显示在正中央，右下角仅显示剩余秒数数字。
 
 ## 运行
 
