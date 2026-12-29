@@ -74,7 +74,7 @@ public class StudyWindow extends JFrame {
     private String displayError = "";
 
     /**
-     * 创建居中显示日语词汇的桌面窗口并启动每个词的独立倒计时。
+     * 创建展示词汇的标准桌面窗口，并初始化当前词汇的独立倒计时。
      * <p>
      *
      * @author Codex
@@ -83,7 +83,7 @@ public class StudyWindow extends JFrame {
      * @param repository 已打开且经过校验的 SQLite 词库
      * @param config 有效展示时长配置
      * @param firstEntry 第一个显示的词汇
- * @throws IOException 当前目录的应用图标缺失或无法解码
+     * @throws IOException 当前目录的应用图标缺失或无法解码
      */
     public StudyWindow(VocabularyRepository repository, EsjConfig config, VocabularyEntry firstEntry) throws IOException {
         super("Ensk's Japanese");
@@ -126,27 +126,14 @@ public class StudyWindow extends JFrame {
                 StudyWindow.this.refreshDetailWrapping();
             }
         });
+        this.addWindowStateListener(event -> this.updateWindowVisibility(event.getNewState()));
         this.addWindowListener(new WindowAdapter() {
             /**
-             * 窗口最小化或恢复时冻结或恢复正在走的学习倒计时。
+             * 使用与 Esc 相同的退出流程，释放窗口持有的资源。
              * <p>
              *
              * @author Codex
-             * @date 2026/12/28
-             * @version 1.0.0
-             * @param event 窗口状态事件
-             */
-            @Override
-            public void windowStateChanged(WindowEvent event) {
-                StudyWindow.this.updateWindowVisibility(event.getNewState());
-            }
-
-            /**
-             * 使用 ESC 相同的关闭处理释放计时器和词库连接。
-             * <p>
-             *
-             * @author Codex
-             * @date 2026/12/28
+             * @date 2026/12/29
              * @version 1.0.0
              * @param event 窗口关闭事件
              */
@@ -171,7 +158,7 @@ public class StudyWindow extends JFrame {
      * @author Codex
      * @date 2026/12/28
      * @version 1.0.0
-     * @return Windows 桌面窗口与任务栏可使用的应用图标
+     * @return Windows 桌面窗口和任务栏使用的应用图标
      * @throws IOException 图标不存在、ICO 目录无效或图像无法解码
      */
     private static Image loadApplicationIcon() throws IOException {
@@ -435,7 +422,7 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 更新窗口最小化状态，离开最小化时从冻结的剩余时间继续。
+     * 窗口最小化时冻结倒计时，还原后从保留的剩余时间继续。
      * <p>
      *
      * @author Codex
