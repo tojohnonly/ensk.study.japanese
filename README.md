@@ -1,6 +1,6 @@
 # ensk.study.japanese
 
-桌面日语词汇学习应用，使用 Java 11、Swing 和 SQLite。窗口标题为 Ensk's Japanese，初始尺寸为 360 × 210 像素，启动后显示在主屏幕右下角。界面沿用 ensk.study.vocabulary 的深灰背景与白色文字，单词和明细显示在正中央，右下角仅显示剩余秒数数字。
+桌面日语词汇学习应用，使用 Java 11、Swing 和 SQLite。窗口标题为 Ensk's Japanese，默认尺寸为 360 × 210 像素，启动后显示在主屏幕右下角。界面沿用 ensk.study.vocabulary 的深灰背景与白色文字，单词和明细显示在正中央，右下角仅显示剩余秒数数字。
 
 启动时显示学习窗口。窗口使用 Windows 原生标题栏和启动目录下的 `app.ico`，并作为普通窗口显示在任务栏。双击 `RUN.bat` 时，以批处理文件所在目录启动。
 
@@ -24,6 +24,10 @@ java -jar target/ensk-study-japanese-1.0-SNAPSHOT-jar-with-dependencies.jar
 ```properties
 db.path=japanese.db
 window.always.on.top=0
+window.width=360
+window.height=210
+window.x=
+window.y=
 display.seconds=15
 display.word.font.size=21
 display.detail.font.size=10
@@ -41,9 +45,11 @@ display.text.color.blue=255
 
 `window.always.on.top=1` 时主窗口始终置顶。设为 `0`、留空或不填写时窗口不置顶；其他非空值会作为无效配置报错。
 
+`window.width` 和 `window.height` 设置窗口外框的宽和高，单位为像素，最小为 240 × 150，留空或省略时使用默认的 360 × 210。运行时窗口尺寸固定。`window.x` 和 `window.y` 设置窗口左上角的桌面坐标，支持负数。坐标留空或省略时，横坐标和纵坐标分别按主屏幕可用区域距右边和下边 56 像素计算。
+
 默认倒计时为 15 秒。右下角只显示剩余秒数的数字，暂停时数字停止变化。将 `display.seconds` 改成正整数即可调整每条词汇的完整显示时间。
 
-使用 `display.word.font.size`、`display.detail.font.size` 和 `display.countdown.font.size` 分别调整单词、明细和倒计时的字号，字号范围为 1 到 200。使用 `display.font.family` 设置界面字体系列名称，填写计算机已安装的字体，例如 `Yu Gothic UI`。使用 `display.background.color.red`、`display.background.color.green` 和 `display.background.color.blue` 设置主界面背景 RGB 颜色，使用对应的 `display.text.color.*` 属性设置文字颜色，每个颜色通道范围为 0 到 255。默认背景为 RGB(41, 41, 41)，主界面文字为纯白色。调整窗口大小时，单词和倒计时字体会相应缩放。明细优先使用配置字号，先根据字体的实际像素宽度换行，不按固定字数计算；各行左对齐，文本块整体居中。只有折行后的全部明细仍超出可用高度时，才会缩小字号。长单词和长明细会适应可用的显示区域。
+使用 `display.word.font.size`、`display.detail.font.size` 和 `display.countdown.font.size` 分别调整单词、明细和倒计时的字号，字号范围为 1 到 200。使用 `display.font.family` 设置界面字体系列名称，填写计算机已安装的字体，例如 `Yu Gothic UI`。使用 `display.background.color.red`、`display.background.color.green` 和 `display.background.color.blue` 设置主界面背景 RGB 颜色，使用对应的 `display.text.color.*` 属性设置文字颜色，每个颜色通道范围为 0 到 255。默认背景为 RGB(41, 41, 41)，主界面文字为纯白色。窗口尺寸小于默认值时，单词和倒计时字体会相应缩放。明细优先使用配置字号，先根据字体的实际像素宽度换行，不按固定字数计算；各行左对齐，文本块整体居中。只有折行后的全部明细仍超出可用高度时，才会缩小字号。长单词和长明细会适应可用的显示区域。
 
 ## 学习规则
 

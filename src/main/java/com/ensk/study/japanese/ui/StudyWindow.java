@@ -80,14 +80,14 @@ public class StudyWindow extends JFrame {
     private String displayError = "";
 
     /**
-     * 创建展示词汇的标准桌面窗口，并初始化当前词汇的独立倒计时。
+     * 按配置创建固定尺寸的桌面窗口，并初始化当前词汇的独立倒计时。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/29
      * @version 1.0.0
      * @param repository 已打开且经过校验的 SQLite 词库
-     * @param config 有效展示时长配置
+     * @param config 已校验的窗口和显示配置
      * @param firstEntry 第一个显示的词汇
      * @throws IOException 当前目录的应用图标缺失或无法解码
      */
@@ -153,9 +153,9 @@ public class StudyWindow extends JFrame {
         });
 
         this.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
-        this.setMinimumSize(new Dimension(240, 150));
-        this.setSize(360, 210);
-        this.positionBottomRight();
+        this.setResizable(false);
+        this.setSize(config.getWindowSize());
+        this.positionWindow();
         this.refreshPresentation();
         this.startCurrentVisit();
     }
@@ -524,19 +524,19 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 将学习窗口放在主屏幕不与任务栏重叠的右下角。
+     * 按配置设置启动坐标，未填写的坐标根据主屏幕可用区域右下角计算。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/29
      * @version 1.0.0
      */
-    private void positionBottomRight() {
+    private void positionWindow() {
         Rectangle usableBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         int margin = 56;
         int x = Math.max(usableBounds.x, usableBounds.x + usableBounds.width - this.getWidth() - margin);
         int y = Math.max(usableBounds.y, usableBounds.y + usableBounds.height - this.getHeight() - margin);
-        this.setLocation(x, y);
+        this.setLocation(config.getWindowLocation(x, y));
     }
 
     /**

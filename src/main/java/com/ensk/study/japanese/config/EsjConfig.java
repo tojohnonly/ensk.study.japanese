@@ -1,6 +1,8 @@
 package com.ensk.study.japanese.config;
 
 import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Point;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +16,10 @@ public class EsjConfig {
     private static final int DEFAULT_DETAIL_FONT_SIZE = 10;
     private static final int DEFAULT_COUNTDOWN_FONT_SIZE = 8;
     private static final int MAX_FONT_SIZE = 200;
+    private static final int DEFAULT_WINDOW_WIDTH = 360;
+    private static final int DEFAULT_WINDOW_HEIGHT = 210;
+    private static final int MIN_WINDOW_WIDTH = 240;
+    private static final int MIN_WINDOW_HEIGHT = 150;
     private static final Color DEFAULT_BACKGROUND_COLOR = new Color(41, 41, 41);
     private static final Color DEFAULT_TEXT_COLOR = Color.WHITE;
     private static final Path DEFAULT_DB_PATH = Path.of("japanese.db").toAbsolutePath().normalize();
@@ -21,6 +27,9 @@ public class EsjConfig {
     private final Path databasePath;
     private final int displaySeconds;
     private final boolean alwaysOnTop;
+    private final Dimension windowSize;
+    private final Integer windowX;
+    private final Integer windowY;
     private final int wordFontSize;
     private final int detailFontSize;
     private final int countdownFontSize;
@@ -29,15 +38,18 @@ public class EsjConfig {
     private final Color textColor;
 
     /**
-     * 保存本次运行使用的数据库、窗口层级和显示配置。
+     * 保存本次运行使用的数据库、窗口属性和显示配置。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/29
      * @version 1.0.0
      * @param databasePath 数据库绝对路径
      * @param displaySeconds 完整展示时长，单位为秒
      * @param alwaysOnTop 窗口是否始终置顶
+     * @param windowSize 已校验的窗口外框尺寸
+     * @param windowX 可选的窗口左上角横坐标
+     * @param windowY 可选的窗口左上角纵坐标
      * @param wordFontSize 单词字号
      * @param detailFontSize 明细字号
      * @param countdownFontSize 倒计时字号
@@ -45,11 +57,15 @@ public class EsjConfig {
      * @param backgroundColor 主界面背景颜色
      * @param textColor 主界面文字颜色
      */
-    private EsjConfig(Path databasePath, int displaySeconds, boolean alwaysOnTop, int wordFontSize, int detailFontSize,
-                      int countdownFontSize, String displayFontFamily, Color backgroundColor, Color textColor) {
+    private EsjConfig(Path databasePath, int displaySeconds, boolean alwaysOnTop, Dimension windowSize, Integer windowX,
+                      Integer windowY, int wordFontSize, int detailFontSize, int countdownFontSize,
+                      String displayFontFamily, Color backgroundColor, Color textColor) {
         this.databasePath = databasePath;
         this.displaySeconds = displaySeconds;
         this.alwaysOnTop = alwaysOnTop;
+        this.windowSize = windowSize;
+        this.windowX = windowX;
+        this.windowY = windowY;
         this.wordFontSize = wordFontSize;
         this.detailFontSize = detailFontSize;
         this.countdownFontSize = countdownFontSize;
@@ -59,11 +75,11 @@ public class EsjConfig {
     }
 
     /**
-     * 从启动目录读取 UTF-8 配置，缺省时使用默认词库、窗口层级、展示时长和字体。
+     * 从启动目录读取 UTF-8 配置，缺省时使用默认词库、窗口属性、展示时长和字体。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/29
      * @version 1.0.0
      * @return 当前运行配置
      * @throws IOException 配置文件无法读取
@@ -98,6 +114,18 @@ public class EsjConfig {
         if (!alwaysOnTopValue.isEmpty() && !alwaysOnTop && !"0".equals(alwaysOnTopValue)) {
             throw new IllegalArgumentException("window.always.on.top 必须是 0 或 1。");
         }
+
+        // 沿用主窗口原有的最小尺寸，给单词、明细和倒计时留出显示空间
+        int windowWidth = EsjConfig.readWindowInteger(properties, "window.width", DEFAULT_WINDOW_WIDTH);
+        int windowHeight = EsjConfig.readWindowInteger(properties, "window.height", DEFAULT_WINDOW_HEIGHT);
+        if (windowWidth < MIN_WINDOW_WIDTH) {
+            throw new IllegalArgumentException("window.width 必须大于等于 " + MIN_WINDOW_WIDTH + "。");
+        }
+        if (windowHeight < MIN_WINDOW_HEIGHT) {
+            throw new IllegalArgumentException("window.height 必须大于等于 " + MIN_WINDOW_HEIGHT + "。");
+        }
+        Integer windowX = EsjConfig.readWindowInteger(properties, "window.x", null);
+        Integer windowY = EsjConfig.readWindowInteger(properties, "window.y", null);
         int wordFontSize = EsjConfig.readFontSize(properties, "display.word.font.size", DEFAULT_WORD_FONT_SIZE);
         int detailFontSize = EsjConfig.readFontSize(properties, "display.detail.font.size", DEFAULT_DETAIL_FONT_SIZE);
         int countdownFontSize = EsjConfig.readFontSize(properties, "display.countdown.font.size", DEFAULT_COUNTDOWN_FONT_SIZE);
@@ -108,7 +136,33 @@ public class EsjConfig {
         Color backgroundColor = EsjConfig.readColor(properties, "display.background.color", DEFAULT_BACKGROUND_COLOR);
         Color textColor = EsjConfig.readColor(properties, "display.text.color", DEFAULT_TEXT_COLOR);
         return new EsjConfig(Path.of(databasePath).toAbsolutePath().normalize(), displaySeconds, alwaysOnTop,
-                wordFontSize, detailFontSize, countdownFontSize, displayFontFamily, backgroundColor, textColor);
+                new Dimension(windowWidth, windowHeight), windowX, windowY, wordFontSize, detailFontSize,
+                countdownFontSize, displayFontFamily, backgroundColor, textColor);
+    }
+
+    /**
+     * 读取窗口尺寸或坐标配置，未填写时使用对应的默认值。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/29
+     * @version 1.0.0
+     * @param properties 已加载的 UTF-8 配置
+     * @param propertyName 窗口配置名称
+     * @param defaultValue 未填写时的值，null 表示由窗口计算坐标
+     * @return 配置的整数或默认值
+     * @throws IllegalArgumentException 配置值不是整数
+     */
+    private static Integer readWindowInteger(Properties properties, String propertyName, Integer defaultValue) {
+        String value = properties.getProperty(propertyName, "").trim();
+        if (value.isEmpty()) {
+            return defaultValue;
+        }
+        try {
+            return Integer.valueOf(value);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(propertyName + " 必须是整数。", e);
+        }
     }
 
     /**
@@ -233,6 +287,34 @@ public class EsjConfig {
      */
     public boolean isAlwaysOnTop() {
         return alwaysOnTop;
+    }
+
+    /**
+     * 返回主窗口的配置外框尺寸。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/29
+     * @version 1.0.0
+     * @return 包含标题栏和边框的窗口尺寸副本
+     */
+    public Dimension getWindowSize() {
+        return new Dimension(windowSize);
+    }
+
+    /**
+     * 将配置的坐标与屏幕计算出的默认坐标合并。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/29
+     * @version 1.0.0
+     * @param defaultX 未设置横坐标时使用的值
+     * @param defaultY 未设置纵坐标时使用的值
+     * @return 主窗口左上角的启动位置
+     */
+    public Point getWindowLocation(int defaultX, int defaultY) {
+        return new Point(null == windowX ? defaultX : windowX, null == windowY ? defaultY : windowY);
     }
 
     /**
