@@ -40,7 +40,7 @@ display.text.color.blue=255
 
 默认倒计时为 15 秒。右下角只显示剩余秒数的数字，暂停时数字停止变化。将 `display.seconds` 改成正整数即可调整每条词汇的完整显示时间。
 
-使用 `display.word.font.size`、`display.detail.font.size` 和 `display.countdown.font.size` 分别调整单词、明细和倒计时的字号，字号范围为 1 到 200。使用 `display.font.family` 设置界面字体系列名称，填写计算机已安装的字体，例如 `Yu Gothic UI`。使用 `display.background.color.red`、`display.background.color.green` 和 `display.background.color.blue` 设置主界面背景 RGB 颜色，使用对应的 `display.text.color.*` 属性设置文字颜色，每个颜色通道范围为 0 到 255。默认背景为 RGB(41, 41, 41)，主界面文字为纯白色。调整窗口大小时，单词和倒计时字体会相应缩放。明细优先使用配置字号，先根据字体的实际像素宽度换行，不按固定字数计算；只有折行后的全部明细仍超出可用高度时，才会缩小字号。长单词和长明细会适应可用的显示区域。
+使用 `display.word.font.size`、`display.detail.font.size` 和 `display.countdown.font.size` 分别调整单词、明细和倒计时的字号，字号范围为 1 到 200。使用 `display.font.family` 设置界面字体系列名称，填写计算机已安装的字体，例如 `Yu Gothic UI`。使用 `display.background.color.red`、`display.background.color.green` 和 `display.background.color.blue` 设置主界面背景 RGB 颜色，使用对应的 `display.text.color.*` 属性设置文字颜色，每个颜色通道范围为 0 到 255。默认背景为 RGB(41, 41, 41)，主界面文字为纯白色。调整窗口大小时，单词和倒计时字体会相应缩放。明细优先使用配置字号，先根据字体的实际像素宽度换行，不按固定字数计算；各行左对齐，文本块整体居中。只有折行后的全部明细仍超出可用高度时，才会缩小字号。长单词和长明细会适应可用的显示区域。
 
 ## 学习规则
 

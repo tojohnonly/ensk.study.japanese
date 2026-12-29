@@ -747,7 +747,7 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 按选中字体绘制的实际像素宽度换行，再转义词汇明细后用于界面居中显示。
+     * 按选中字体绘制的实际像素宽度换行，使各行左对齐并将文本块整体居中显示。
      * <p>
      *
      * @author Codex
@@ -756,13 +756,13 @@ public class StudyWindow extends JFrame {
      * @param detail 原始数据库明细
      * @param width 明细最大显示宽度
      * @param fontMetrics 当前字号和字体的文字宽度测量器
-     * @return 已转义和换行的居中 HTML 内容
+     * @return 已转义且各行左对齐的 HTML 内容
      */
     private static String formatDetail(String detail, int width, FontMetrics fontMetrics) {
         String normalizedDetail = detail
                 .replace("\r\n", "\n")
                 .replace("\r", "\n");
-        StringBuilder formattedDetail = new StringBuilder("<html><div style='text-align:center'>");
+        StringBuilder formattedDetail = new StringBuilder("<html><div style='text-align:left'>");
         StringBuilder line = new StringBuilder();
         int lineWidth = 0;
         int maximumWidth = Math.max(1, width);
