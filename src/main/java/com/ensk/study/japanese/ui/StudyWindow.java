@@ -156,6 +156,11 @@ public class StudyWindow extends JFrame {
         this.setResizable(false);
         this.setSize(config.getWindowSize());
         this.positionWindow();
+        if (config.getWindowOpacity() < 1.0f) {
+            // 先创建原生窗口句柄，再通过 Windows 分层窗口保留原生标题栏并应用透明度
+            this.addNotify();
+            WindowsWindowOpacity.apply(this, config.getWindowOpacity());
+        }
         this.refreshPresentation();
         this.startCurrentVisit();
     }

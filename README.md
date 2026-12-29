@@ -28,6 +28,7 @@ window.width=360
 window.height=210
 window.x=
 window.y=
+window.opacity=1.0
 display.seconds=15
 display.word.font.size=21
 display.detail.font.size=10
@@ -46,6 +47,8 @@ display.text.color.blue=255
 `window.always.on.top=1` 时主窗口始终置顶。设为 `0`、留空或不填写时窗口不置顶；其他非空值会作为无效配置报错。
 
 `window.width` 和 `window.height` 设置窗口外框的宽和高，单位为像素，最小为 240 × 150，留空或省略时使用默认的 360 × 210。运行时窗口尺寸固定。`window.x` 和 `window.y` 设置窗口左上角的桌面坐标，支持负数。坐标留空或省略时，横坐标和纵坐标分别按主屏幕可用区域距右边和下边 56 像素计算。
+
+`window.opacity` 设置整个窗口的不透明度，包含内容和系统标题栏，范围为 0.0 到 1.0，默认 1.0。留空或省略时使用默认值，值越低窗口越透明。Windows 下通过原生分层窗口保留标准标题栏并应用透明度，其他系统使用 Java 窗口透明度支持。
 
 默认倒计时为 15 秒。右下角只显示剩余秒数的数字，暂停时数字停止变化。将 `display.seconds` 改成正整数即可调整每条词汇的完整显示时间。
 

@@ -30,6 +30,7 @@ public class EsjConfig {
     private final Dimension windowSize;
     private final Integer windowX;
     private final Integer windowY;
+    private final float windowOpacity;
     private final int wordFontSize;
     private final int detailFontSize;
     private final int countdownFontSize;
@@ -50,6 +51,7 @@ public class EsjConfig {
      * @param windowSize 已校验的窗口外框尺寸
      * @param windowX 可选的窗口左上角横坐标
      * @param windowY 可选的窗口左上角纵坐标
+     * @param windowOpacity 主窗口不透明度
      * @param wordFontSize 单词字号
      * @param detailFontSize 明细字号
      * @param countdownFontSize 倒计时字号
@@ -58,14 +60,15 @@ public class EsjConfig {
      * @param textColor 主界面文字颜色
      */
     private EsjConfig(Path databasePath, int displaySeconds, boolean alwaysOnTop, Dimension windowSize, Integer windowX,
-                      Integer windowY, int wordFontSize, int detailFontSize, int countdownFontSize,
-                      String displayFontFamily, Color backgroundColor, Color textColor) {
+                      Integer windowY, float windowOpacity, int wordFontSize, int detailFontSize,
+                      int countdownFontSize, String displayFontFamily, Color backgroundColor, Color textColor) {
         this.databasePath = databasePath;
         this.displaySeconds = displaySeconds;
         this.alwaysOnTop = alwaysOnTop;
         this.windowSize = windowSize;
         this.windowX = windowX;
         this.windowY = windowY;
+        this.windowOpacity = windowOpacity;
         this.wordFontSize = wordFontSize;
         this.detailFontSize = detailFontSize;
         this.countdownFontSize = countdownFontSize;
@@ -126,6 +129,7 @@ public class EsjConfig {
         }
         Integer windowX = EsjConfig.readWindowInteger(properties, "window.x", null);
         Integer windowY = EsjConfig.readWindowInteger(properties, "window.y", null);
+        float windowOpacity = EsjConfig.readWindowOpacity(properties);
         int wordFontSize = EsjConfig.readFontSize(properties, "display.word.font.size", DEFAULT_WORD_FONT_SIZE);
         int detailFontSize = EsjConfig.readFontSize(properties, "display.detail.font.size", DEFAULT_DETAIL_FONT_SIZE);
         int countdownFontSize = EsjConfig.readFontSize(properties, "display.countdown.font.size", DEFAULT_COUNTDOWN_FONT_SIZE);
@@ -136,8 +140,36 @@ public class EsjConfig {
         Color backgroundColor = EsjConfig.readColor(properties, "display.background.color", DEFAULT_BACKGROUND_COLOR);
         Color textColor = EsjConfig.readColor(properties, "display.text.color", DEFAULT_TEXT_COLOR);
         return new EsjConfig(Path.of(databasePath).toAbsolutePath().normalize(), displaySeconds, alwaysOnTop,
-                new Dimension(windowWidth, windowHeight), windowX, windowY, wordFontSize, detailFontSize,
-                countdownFontSize, displayFontFamily, backgroundColor, textColor);
+                new Dimension(windowWidth, windowHeight), windowX, windowY, windowOpacity, wordFontSize,
+                detailFontSize, countdownFontSize, displayFontFamily, backgroundColor, textColor);
+    }
+
+    /**
+     * 读取主窗口不透明度，并限制配置值在 0.0 到 1.0 之间。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/29
+     * @version 1.0.0
+     * @param properties 已加载的 UTF-8 配置
+     * @return 已校验的主窗口不透明度
+     * @throws IllegalArgumentException 配置值不是 0.0 到 1.0 之间的有限数字
+     */
+    private static float readWindowOpacity(Properties properties) {
+        String value = properties.getProperty("window.opacity", "1.0").trim();
+        if (value.isEmpty()) {
+            return 1.0f;
+        }
+        double opacity;
+        try {
+            opacity = Double.parseDouble(value);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("window.opacity 必须是 0.0 到 1.0 之间的数字。", e);
+        }
+        if (!Double.isFinite(opacity) || opacity < 0.0 || opacity > 1.0) {
+            throw new IllegalArgumentException("window.opacity 必须是 0.0 到 1.0 之间的数字。");
+        }
+        return (float) opacity;
     }
 
     /**
@@ -315,6 +347,19 @@ public class EsjConfig {
      */
     public Point getWindowLocation(int defaultX, int defaultY) {
         return new Point(null == windowX ? defaultX : windowX, null == windowY ? defaultY : windowY);
+    }
+
+    /**
+     * 返回主窗口应用于整个窗口的透明度配置。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/29
+     * @version 1.0.0
+     * @return 0.0 到 1.0 之间的窗口不透明度
+     */
+    public float getWindowOpacity() {
+        return windowOpacity;
     }
 
     /**
