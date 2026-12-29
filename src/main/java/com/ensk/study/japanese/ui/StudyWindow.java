@@ -415,7 +415,7 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 为窗口客户区及其子组件注册左键拖动移动窗口和单击切换倒计时。
+     * 为窗口客户区及其子组件注册左键拖动移动窗口和双击切换倒计时。
      * <p>
      *
      * @author Codex
@@ -492,7 +492,7 @@ public class StudyWindow extends JFrame {
             }
 
             /**
-             * 纯左键单击客户区时切换倒计时，拖动操作不改变播放状态。
+             * 纯左键双击客户区时切换倒计时，单击和拖动均不改变播放状态。
              * <p>
              *
              * @author Codex
@@ -506,8 +506,8 @@ public class StudyWindow extends JFrame {
                     this.dragged = false;
                     return;
                 }
-                // Swing 双击的第二次事件计数为 2，因此只处理首次单击
-                if (event.getButton() == MouseEvent.BUTTON1 && event.getClickCount() == 1) {
+                // 只在 Swing 报告左键双击时切换，单击及拖动释放不改变播放状态
+                if (event.getButton() == MouseEvent.BUTTON1 && event.getClickCount() == 2) {
                     StudyWindow.this.togglePause();
                 }
             }
