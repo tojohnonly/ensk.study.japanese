@@ -14,7 +14,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Random;
 
 public class VocabularyRepository implements AutoCloseable {
@@ -190,44 +189,7 @@ public class VocabularyRepository implements AutoCloseable {
     }
 
     /**
-     * 按展示次数将词汇划分为尽可能对半的低次数组和高次数组。
-     * <p>
-     *
-     * @author Codex
-     * @date 2026/12/28
-     * @version 1.0.0
-     * @param entries 完整词库
-     * @return 最多包含两个且次数互不相同的均衡词汇组
-     */
-    private List<List<VocabularyEntry>> splitByTimes(List<VocabularyEntry> entries) {
-        List<List<VocabularyEntry>> groups = new ArrayList<>(2);
-        if (entries.isEmpty()) {
-            return groups;
-        }
-        if (entries.stream().allMatch(entry -> entry.getTimes() == entries.get(0).getTimes())) {
-            groups.add(new ArrayList<>(entries));
-            return groups;
-        }
-
-        int bestSplit = 1;
-        int bestDifference = Math.abs(entries.size() - 2);
-        for (int split = 1; split < entries.size(); split++) {
-            if (entries.get(split - 1).getTimes() == entries.get(split).getTimes()) {
-                continue;
-            }
-            int difference = Math.abs(entries.size() - 2 * split);
-            if (difference < bestDifference) {
-                bestDifference = difference;
-                bestSplit = split;
-            }
-        }
-        groups.add(new ArrayList<>(entries.subList(0, bestSplit)));
-        groups.add(new ArrayList<>(entries.subList(bestSplit, entries.size())));
-        return groups;
-    }
-
-    /**
-     * 按 70% 低次数、30% 高次数的比例抽词，并排除当前展示词。
+     * 按每条词汇展示次数的反比抽取，并排除当前展示的词汇。
      * <p>
      *
      * @author Codex
@@ -235,7 +197,7 @@ public class VocabularyRepository implements AutoCloseable {
      * @version 1.0.0
      * @param entries 按次数升序排列的完整词库
      * @param currentId 当前词 ID
-     * @return 根据学习频率抽取的新词
+     * @return 依据各词独立权重抽取的新词
      * @throws SQLException 词库没有可展示词汇
      */
     public VocabularyEntry pickNext(List<VocabularyEntry> entries, Long currentId) throws SQLException {
@@ -243,25 +205,25 @@ public class VocabularyRepository implements AutoCloseable {
             throw new SQLException("词库中没有可展示的有效单词。");
         }
 
-        List<List<VocabularyEntry>> groups = this.splitByTimes(entries);
-        List<VocabularyEntry> selectedGroup = groups.size() == 1 || random.nextInt(100) < 70
-                ? groups.get(0)
-                : groups.get(1);
-        List<VocabularyEntry> candidates = selectedGroup.stream()
-                .filter(entry -> !Objects.equals(entry.getId(), currentId))
+        List<VocabularyEntry> candidates = entries.stream()
+                .filter(entry -> null == currentId || entry.getId() != currentId)
                 .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
-
-        // 所选次数组只有当前词时回退到另一组，避免连续显示同一条记录
-        if (candidates.isEmpty()) {
-            candidates = groups.stream()
-                    .flatMap(List::stream)
-                    .filter(entry -> !Objects.equals(entry.getId(), currentId))
-                    .collect(ArrayList::new, ArrayList::add, ArrayList::addAll);
-        }
         if (candidates.isEmpty()) {
             candidates = entries;
         }
-        return candidates.get(random.nextInt(candidates.size()));
+
+        // 累加反比权重后按随机点落入的累计区间选择词汇
+        double totalWeight = candidates.stream()
+                .mapToDouble(entry -> 1.0 / ((double) entry.getTimes() + 1.0))
+                .sum();
+        double selectedWeight = random.nextDouble() * totalWeight;
+        for (VocabularyEntry candidate : candidates) {
+            selectedWeight -= 1.0 / ((double) candidate.getTimes() + 1.0);
+            if (selectedWeight < 0) {
+                return candidate;
+            }
+        }
+        return candidates.get(candidates.size() - 1);
     }
 
     /**
