@@ -138,18 +138,18 @@ public class VocabularyRepository implements AutoCloseable {
     }
 
     /**
-     * 读取全部有效词汇，以便在 Java 中按展示次数划分抽词分组。
+     * 读取并校验全部词汇，以便在 Java 中按展示次数划分抽词分组。
      * <p>
      *
      * @author Codex
      * @date 2026/12/28
      * @version 1.0.0
      * @return 按展示次数和 ID 排序的词汇记录
-     * @throws SQLException 无法读取词库
+     * @throws SQLException 无法读取词库或存在空值、负数次数等无效记录
      */
     public List<VocabularyEntry> findAll() throws SQLException {
         List<VocabularyEntry> entries = new ArrayList<>();
-        String sql = "SELECT id, word, detail, times FROM vocabulary WHERE times >= 0 ORDER BY times ASC, id ASC";
+        String sql = "SELECT id, word, detail, times FROM vocabulary ORDER BY times ASC, id ASC";
         try (Statement statement = connection.createStatement();
              ResultSet resultSet = statement.executeQuery(sql)) {
             while (resultSet.next()) {
@@ -157,8 +157,9 @@ public class VocabularyRepository implements AutoCloseable {
                 String word = resultSet.getString("word");
                 String detail = resultSet.getString("detail");
                 long times = resultSet.getLong("times");
-                if (null == word || word.trim().isEmpty() || null == detail || times < 0) {
-                    throw new SQLException("词库数据无效。请检查 word、detail 字段和 times 非负值。");
+                boolean timesIsNull = resultSet.wasNull();
+                if (null == word || word.trim().isEmpty() || null == detail || timesIsNull || times < 0) {
+                    throw new SQLException("词库数据无效。请检查 word、detail 字段以及 times 非空且非负值。");
                 }
                 entries.add(new VocabularyEntry(id, word, detail, times));
             }

@@ -126,6 +126,7 @@ public class StudyWindow extends JFrame {
                 StudyWindow.this.refreshDetailWrapping();
             }
         });
+        // 窗口状态事件须通过 WindowStateListener 单独注册，addWindowListener 不会触发此回调。
         this.addWindowStateListener(event -> this.updateWindowVisibility(event.getNewState()));
         this.addWindowListener(new WindowAdapter() {
             /**
@@ -492,7 +493,7 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 完成计数后沿已有历史前进，或者依照更新后的词库次数抽取新词。
+     * 完成计数后沿已有历史前进或抽取新词，抽取失败时保留可见错误状态。
      * <p>
      *
      * @author Codex
@@ -504,8 +505,8 @@ public class StudyWindow extends JFrame {
             this.historyIndex++;
             this.currentVisit = history.get(this.historyIndex);
             this.currentVisit.restart(displaySeconds);
-        } else {
-            this.drawAndAppendNextEntry();
+        } else if (!this.drawAndAppendNextEntry()) {
+            return;
         }
         this.refreshPresentation();
         this.startCurrentVisit();
@@ -532,7 +533,7 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 向右沿历史前进，抵达末尾后按最新次数抽取下一条词汇。
+     * 向右沿历史前进或按最新次数抽取下一条词汇，失败时保留错误提示。
      * <p>
      *
      * @author Codex
@@ -548,22 +549,23 @@ public class StudyWindow extends JFrame {
             this.historyIndex++;
             this.currentVisit = history.get(this.historyIndex);
             this.currentVisit.restart(displaySeconds);
-        } else {
-            this.drawAndAppendNextEntry();
+        } else if (!this.drawAndAppendNextEntry()) {
+            return;
         }
         this.refreshPresentation();
         this.startCurrentVisit();
     }
 
     /**
-     * 从数据库重新读取次数并追加一条避开当前词汇的新展示记录。
+     * 从数据库重新读取次数并追加下一条记录，失败时显示错误并报告未能前进。
      * <p>
      *
      * @author Codex
      * @date 2026/12/28
      * @version 1.0.0
+     * @return 成功追加下一条词汇记录时为 true
      */
-    private void drawAndAppendNextEntry() {
+    private boolean drawAndAppendNextEntry() {
         try {
             List<VocabularyEntry> entries = repository.findAll();
             VocabularyEntry nextEntry = repository.pickNext(entries, currentVisit.entry.getId());
@@ -571,8 +573,10 @@ public class StudyWindow extends JFrame {
             this.currentVisit = new StudyVisit(nextEntry, displaySeconds);
             this.history.add(this.currentVisit);
             this.historyIndex++;
+            return true;
         } catch (Exception e) {
             this.showPersistenceFailure(e);
+            return false;
         }
     }
 
