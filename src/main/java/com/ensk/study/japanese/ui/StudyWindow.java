@@ -20,6 +20,8 @@ import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -28,10 +30,14 @@ import java.awt.GraphicsEnvironment;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Image;
+import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.dnd.DragSource;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.ByteArrayInputStream;
@@ -97,6 +103,7 @@ public class StudyWindow extends JFrame {
 
         this.createContent();
         this.registerKeyboardShortcuts();
+        this.registerPauseClickListeners(this.getRootPane());
         this.addComponentListener(new ComponentAdapter() {
             /**
              * 窗口尺寸改变时更新日语明细的最大换行宽度。
@@ -404,6 +411,115 @@ public class StudyWindow extends JFrame {
                 StudyWindow.this.showNextVisit();
             }
         });
+    }
+
+    /**
+     * 为窗口客户区及其子组件注册左键拖动移动窗口和单击切换倒计时。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/29
+     * @version 1.0.0
+     * @param component 当前窗口客户区组件及其任一子组件
+     */
+    private void registerPauseClickListeners(Component component) {
+        MouseAdapter listener = new MouseAdapter() {
+            private final int dragThreshold = Math.max(1, DragSource.getDragThreshold());
+            private Point pressScreenLocation;
+            private Point windowLocation;
+            private boolean dragged;
+
+            /**
+             * 记录客户区左键按下的位置，作为窗口拖动的起点。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/29
+             * @version 1.0.0
+             * @param event 当前客户区组件收到的鼠标按下事件
+             */
+            @Override
+            public void mousePressed(MouseEvent event) {
+                if (event.getButton() == MouseEvent.BUTTON1) {
+                    this.pressScreenLocation = event.getLocationOnScreen();
+                    this.windowLocation = StudyWindow.this.getLocation();
+                    this.dragged = false;
+                }
+            }
+
+            /**
+             * 左键按住移动超过系统阈值后同步移动主窗口。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/29
+             * @version 1.0.0
+             * @param event 当前客户区组件收到的鼠标拖动事件
+             */
+            @Override
+            public void mouseDragged(MouseEvent event) {
+                if (null == this.pressScreenLocation || null == this.windowLocation
+                        || (event.getModifiersEx() & MouseEvent.BUTTON1_DOWN_MASK) == 0) {
+                    return;
+                }
+                Point currentScreenLocation = event.getLocationOnScreen();
+                int deltaX = currentScreenLocation.x - this.pressScreenLocation.x;
+                int deltaY = currentScreenLocation.y - this.pressScreenLocation.y;
+                if (!this.dragged && Math.abs(deltaX) < this.dragThreshold && Math.abs(deltaY) < this.dragThreshold) {
+                    return;
+                }
+
+                this.dragged = true;
+                StudyWindow.this.setLocation(this.windowLocation.x + deltaX, this.windowLocation.y + deltaY);
+            }
+
+            /**
+             * 清除本次左键拖动的鼠标屏幕坐标。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/29
+             * @version 1.0.0
+             * @param event 当前客户区组件收到的鼠标释放事件
+             */
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                if (event.getButton() == MouseEvent.BUTTON1) {
+                    this.pressScreenLocation = null;
+                    this.windowLocation = null;
+                }
+            }
+
+            /**
+             * 纯左键单击客户区时切换倒计时，拖动操作不改变播放状态。
+             * <p>
+             *
+             * @author Codex
+             * @date 2026/12/29
+             * @version 1.0.0
+             * @param event 当前客户区组件收到的鼠标点击事件
+             */
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (this.dragged) {
+                    this.dragged = false;
+                    return;
+                }
+                // Swing 双击的第二次事件计数为 2，因此只处理首次单击
+                if (event.getButton() == MouseEvent.BUTTON1 && event.getClickCount() == 1) {
+                    StudyWindow.this.togglePause();
+                }
+            }
+        };
+        component.addMouseListener(listener);
+        component.addMouseMotionListener(listener);
+
+        // 鼠标事件只分发给最深层子组件，为客户区每一层都注册监听器
+        if (component instanceof Container) {
+            for (Component child : ((Container) component).getComponents()) {
+                this.registerPauseClickListeners(child);
+            }
+        }
     }
 
     /**
