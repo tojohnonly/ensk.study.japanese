@@ -20,6 +20,7 @@ public class EsjConfig {
 
     private final Path databasePath;
     private final int displaySeconds;
+    private final boolean alwaysOnTop;
     private final int wordFontSize;
     private final int detailFontSize;
     private final int countdownFontSize;
@@ -28,7 +29,7 @@ public class EsjConfig {
     private final Color textColor;
 
     /**
-     * 保存本次运行使用的数据库路径和展示时长。
+     * 保存本次运行使用的数据库、窗口层级和显示配置。
      * <p>
      *
      * @author Codex
@@ -36,6 +37,7 @@ public class EsjConfig {
      * @version 1.0.0
      * @param databasePath 数据库绝对路径
      * @param displaySeconds 完整展示时长，单位为秒
+     * @param alwaysOnTop 窗口是否始终置顶
      * @param wordFontSize 单词字号
      * @param detailFontSize 明细字号
      * @param countdownFontSize 倒计时字号
@@ -43,10 +45,11 @@ public class EsjConfig {
      * @param backgroundColor 主界面背景颜色
      * @param textColor 主界面文字颜色
      */
-    private EsjConfig(Path databasePath, int displaySeconds, int wordFontSize, int detailFontSize,
+    private EsjConfig(Path databasePath, int displaySeconds, boolean alwaysOnTop, int wordFontSize, int detailFontSize,
                       int countdownFontSize, String displayFontFamily, Color backgroundColor, Color textColor) {
         this.databasePath = databasePath;
         this.displaySeconds = displaySeconds;
+        this.alwaysOnTop = alwaysOnTop;
         this.wordFontSize = wordFontSize;
         this.detailFontSize = detailFontSize;
         this.countdownFontSize = countdownFontSize;
@@ -56,7 +59,7 @@ public class EsjConfig {
     }
 
     /**
-     * 从启动目录读取 UTF-8 配置，缺省时使用默认词库、展示时长和字体。
+     * 从启动目录读取 UTF-8 配置，缺省时使用默认词库、窗口层级、展示时长和字体。
      * <p>
      *
      * @author Codex
@@ -90,6 +93,11 @@ public class EsjConfig {
         if (displaySeconds <= 0) {
             throw new IllegalArgumentException("display.seconds 必须是正整数。");
         }
+        String alwaysOnTopValue = properties.getProperty("window.always.on.top", "0").trim();
+        boolean alwaysOnTop = "1".equals(alwaysOnTopValue);
+        if (!alwaysOnTopValue.isEmpty() && !alwaysOnTop && !"0".equals(alwaysOnTopValue)) {
+            throw new IllegalArgumentException("window.always.on.top 必须是 0 或 1。");
+        }
         int wordFontSize = EsjConfig.readFontSize(properties, "display.word.font.size", DEFAULT_WORD_FONT_SIZE);
         int detailFontSize = EsjConfig.readFontSize(properties, "display.detail.font.size", DEFAULT_DETAIL_FONT_SIZE);
         int countdownFontSize = EsjConfig.readFontSize(properties, "display.countdown.font.size", DEFAULT_COUNTDOWN_FONT_SIZE);
@@ -99,7 +107,7 @@ public class EsjConfig {
         }
         Color backgroundColor = EsjConfig.readColor(properties, "display.background.color", DEFAULT_BACKGROUND_COLOR);
         Color textColor = EsjConfig.readColor(properties, "display.text.color", DEFAULT_TEXT_COLOR);
-        return new EsjConfig(Path.of(databasePath).toAbsolutePath().normalize(), displaySeconds,
+        return new EsjConfig(Path.of(databasePath).toAbsolutePath().normalize(), displaySeconds, alwaysOnTop,
                 wordFontSize, detailFontSize, countdownFontSize, displayFontFamily, backgroundColor, textColor);
     }
 
@@ -212,6 +220,19 @@ public class EsjConfig {
      */
     public int getDisplaySeconds() {
         return displaySeconds;
+    }
+
+    /**
+     * 判断主窗口是否配置为始终显示在其他窗口前面。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/29
+     * @version 1.0.0
+     * @return 配置为始终置顶时为 true
+     */
+    public boolean isAlwaysOnTop() {
+        return alwaysOnTop;
     }
 
     /**

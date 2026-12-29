@@ -23,6 +23,7 @@ java -jar target/ensk-study-japanese-1.0-SNAPSHOT-jar-with-dependencies.jar
 
 ```properties
 db.path=japanese.db
+window.always.on.top=0
 display.seconds=15
 display.word.font.size=21
 display.detail.font.size=10
@@ -37,6 +38,8 @@ display.text.color.blue=255
 ```
 
 `db.path` 可以填写启动目录下的相对路径或 SQLite 数据库绝对路径。对于已有词库，使用 `vocabulary` 表和 `id`、`word`、`detail`、`times` 四个字段。应用会保留已有数据库的表和内容。将路径指向新数据库不会自动写入示例词。
+
+`window.always.on.top=1` 时主窗口始终置顶。设为 `0`、留空或不填写时窗口不置顶；其他非空值会作为无效配置报错。
 
 默认倒计时为 15 秒。右下角只显示剩余秒数的数字，暂停时数字停止变化。将 `display.seconds` 改成正整数即可调整每条词汇的完整显示时间。
 

@@ -97,6 +97,7 @@ public class StudyWindow extends JFrame {
         this.config = config;
         this.displaySeconds = config.getDisplaySeconds();
         this.setIconImage(StudyWindow.loadApplicationIcon());
+        this.setAlwaysOnTop(config.isAlwaysOnTop());
         this.history.add(new StudyVisit(firstEntry, displaySeconds));
         this.currentVisit = history.get(0);
         this.timer = new Timer(TIMER_TICK_MILLISECONDS, event -> this.updateCountdown());
