@@ -11,6 +11,7 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.InputMap;
 import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -19,6 +20,7 @@ import javax.swing.SwingConstants;
 import javax.swing.Timer;
 import javax.swing.WindowConstants;
 import java.awt.BorderLayout;
+import java.awt.Dialog;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
@@ -48,9 +50,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import javax.imageio.ImageIO;
 
-public class StudyWindow extends JFrame {
+public class StudyWindow extends JDialog {
 
     private static final long NANOS_PER_SECOND = 1_000_000_000L;
     private static final int TIMER_TICK_MILLISECONDS = 100;
@@ -64,6 +65,7 @@ public class StudyWindow extends JFrame {
     private final JPanel footerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
     private final JPanel vocabularyPanel = new JPanel();
     private final List<StudyVisit> history = new ArrayList<>();
+    private final SystemTrayController systemTrayController;
     private final JLabel wordLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel detailLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel errorLabel = new JLabel("", SwingConstants.CENTER);
@@ -80,11 +82,11 @@ public class StudyWindow extends JFrame {
     private String displayError = "";
 
     /**
-     * 按配置创建固定尺寸的桌面窗口，并初始化当前词汇的独立倒计时。
+     * 按配置创建固定尺寸的非模态学习对话框，安装通知区域图标并初始化倒计时。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/29
+     * @date 2026/12/30
      * @version 1.0.0
      * @param repository 已打开且经过校验的 SQLite 词库
      * @param config 已校验的窗口和显示配置
@@ -92,11 +94,12 @@ public class StudyWindow extends JFrame {
      * @throws IOException 当前目录的应用图标缺失或无法解码
      */
     public StudyWindow(VocabularyRepository repository, EsjConfig config, VocabularyEntry firstEntry) throws IOException {
-        super("Ensk's Japanese");
+        super(StudyWindow.createHiddenOwner(), "Ensk's Japanese", Dialog.ModalityType.MODELESS);
         this.repository = repository;
         this.config = config;
         this.displaySeconds = config.getDisplaySeconds();
-        this.setIconImage(StudyWindow.loadApplicationIcon());
+        Image applicationIcon = StudyWindow.loadApplicationIcon();
+        this.setIconImage(applicationIcon);
         this.setAlwaysOnTop(config.isAlwaysOnTop());
         this.history.add(new StudyVisit(firstEntry, displaySeconds));
         this.currentVisit = history.get(0);
@@ -134,21 +137,19 @@ public class StudyWindow extends JFrame {
                 StudyWindow.this.refreshDetailWrapping();
             }
         });
-        // 窗口状态事件须通过 WindowStateListener 单独注册，addWindowListener 不会触发此回调。
-        this.addWindowStateListener(event -> this.updateWindowVisibility(event.getNewState()));
         this.addWindowListener(new WindowAdapter() {
             /**
-             * 使用与 Esc 相同的退出流程，释放窗口持有的资源。
+             * 将标题栏关闭操作转换为隐藏到通知区域，并冻结当前倒计时。
              * <p>
              *
              * @author Codex
-             * @date 2026/12/29
+             * @date 2026/12/30
              * @version 1.0.0
              * @param event 窗口关闭事件
              */
             @Override
             public void windowClosing(WindowEvent event) {
-                StudyWindow.this.closeWindow();
+                StudyWindow.this.hideToTray();
             }
         });
 
@@ -157,22 +158,42 @@ public class StudyWindow extends JFrame {
         this.setSize(config.getWindowSize());
         this.positionWindow();
         if (config.getWindowOpacity() < 1.0f) {
-            // 先创建原生窗口句柄，再通过 Windows 分层窗口保留原生标题栏并应用透明度
+            // 设置透明度前先创建原生窗口句柄，供 Windows 分层窗口接口使用
             this.addNotify();
             WindowsWindowOpacity.apply(this, config.getWindowOpacity());
         }
         this.refreshPresentation();
+        try {
+            this.systemTrayController = new SystemTrayController(this, config, applicationIcon);
+        } catch (java.awt.AWTException e) {
+            this.dispose();
+            this.getOwner().dispose();
+            throw new IllegalStateException("无法创建日语学习通知区域图标。", e);
+        }
         this.startCurrentVisit();
     }
 
     /**
-     * 读取当前启动目录的 app.ico 并载入分辨率最高的嵌入图像。
+     * 创建不会显示在任务栏中的隐形对话框所有者。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/30
      * @version 1.0.0
-     * @return Windows 桌面窗口和任务栏使用的应用图标
+     * @return 未显示的原生窗口所有者
+     */
+    private static JFrame createHiddenOwner() {
+        return new JFrame();
+    }
+
+    /**
+     * 读取当前启动目录的 app.ico，供学习对话框和通知区域使用。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/30
+     * @version 1.0.0
+     * @return Windows 桌面窗口和通知区域使用的应用图标
      * @throws IOException 图标不存在、ICO 目录无效或图像无法解码
      */
     private static Image loadApplicationIcon() throws IOException {
@@ -223,7 +244,7 @@ public class StudyWindow extends JFrame {
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/30
      * @version 1.0.0
      * @param message 配置、数据库或词库错误的描述
      */
@@ -236,7 +257,7 @@ public class StudyWindow extends JFrame {
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/30
      * @version 1.0.0
      * @param message 错误窗口需要显示的内容
      * @param displayFontFamily 已配置的界面字体系列名称
@@ -343,17 +364,17 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 在窗口获得焦点时注册暂停、退出和历史导航快捷键。
+     * 注册学习窗口获得焦点时可用的暂停、隐藏到通知区域和历史导航快捷键。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/30
      * @version 1.0.0
      */
     private void registerKeyboardShortcuts() {
         InputMap inputMap = this.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
         inputMap.put(KeyStroke.getKeyStroke("SPACE"), "toggleStudyPause");
-        inputMap.put(KeyStroke.getKeyStroke("ESCAPE"), "closeStudy");
+        inputMap.put(KeyStroke.getKeyStroke("ESCAPE"), "hideToTray");
         inputMap.put(KeyStroke.getKeyStroke("LEFT"), "previousWord");
         inputMap.put(KeyStroke.getKeyStroke("RIGHT"), "nextWord");
 
@@ -372,19 +393,19 @@ public class StudyWindow extends JFrame {
                 StudyWindow.this.togglePause();
             }
         });
-        this.getRootPane().getActionMap().put("closeStudy", new AbstractAction() {
+        this.getRootPane().getActionMap().put("hideToTray", new AbstractAction() {
             /**
-             * 关闭学习窗口并释放 SQLite 数据库连接。
+             * 按 Esc 时隐藏学习窗口，保留当前词汇和剩余时间。
              * <p>
              *
              * @author Codex
-             * @date 2026/12/28
+             * @date 2026/12/30
              * @version 1.0.0
              * @param event 快捷键事件
              */
             @Override
             public void actionPerformed(ActionEvent event) {
-                StudyWindow.this.closeWindow();
+                StudyWindow.this.hideToTray();
             }
         });
         this.getRootPane().getActionMap().put("previousWord", new AbstractAction() {
@@ -545,26 +566,49 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 窗口最小化时冻结倒计时，还原后从保留的剩余时间继续。
+     * 按 Esc、点击标题栏关闭按钮或窗口最小化时隐藏到通知区域，冻结当前词汇的剩余时间。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/30
      * @version 1.0.0
-     * @param windowState JFrame 当前窗口状态位掩码
      */
-    private void updateWindowVisibility(int windowState) {
-        boolean newlyMinimized = (windowState & ICONIFIED) != 0;
-        if (this.minimized == newlyMinimized) {
+    void hideToTray() {
+        if (this.closed || this.minimized) {
             return;
         }
-        if (newlyMinimized) {
-            this.freezeCountdown();
-            this.minimized = true;
-        } else {
-            this.minimized = false;
-            this.startCurrentVisit();
+        this.freezeCountdown();
+        this.minimized = true;
+        this.setVisible(false);
+    }
+
+    /**
+     * 从通知区域还原学习对话框，并按原有剩余时间继续计时。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/30
+     * @version 1.0.0
+     */
+    void showFromTray() {
+        if (this.closed) {
+            return;
         }
+        if (!this.minimized && this.isVisible() && !WindowsDialogState.isMinimized(this)) {
+            this.toFront();
+            this.requestFocus();
+            return;
+        }
+        if (!this.minimized && WindowsDialogState.isMinimized(this)) {
+            this.hideToTray();
+        }
+
+        this.setVisible(true);
+        WindowsDialogState.restore(this);
+        this.minimized = false;
+        this.toFront();
+        this.requestFocus();
+        this.startCurrentVisit();
     }
 
     /**
@@ -955,25 +999,27 @@ public class StudyWindow extends JFrame {
     }
 
     /**
-     * 停止 Swing 计时器并释放 SQLite 连接，关闭当前学习窗口。
+     * 停止计时和最小化监视，移除托盘图标并释放 SQLite 连接。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/30
      * @version 1.0.0
      */
-    private void closeWindow() {
+    void closeWindow() {
         if (this.closed) {
             return;
         }
         this.closed = true;
         this.timer.stop();
+        this.systemTrayController.close();
         try {
             this.repository.close();
         } catch (Exception e) {
             System.err.println("关闭日语词库失败：" + e.getMessage());
         }
         this.dispose();
+        this.getOwner().dispose();
     }
 
     /**

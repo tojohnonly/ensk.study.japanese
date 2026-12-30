@@ -137,7 +137,7 @@ public class VocabularyRepository implements AutoCloseable {
     }
 
     /**
-     * 读取并校验全部词汇，以便在 Java 中按展示次数划分抽词分组。
+     * 读取并校验全部词汇，供按展示次数反比权重抽词使用。
      * <p>
      *
      * @author Codex
