@@ -50,6 +50,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class StudyWindow extends JDialog {
 
@@ -57,10 +59,16 @@ public class StudyWindow extends JDialog {
     private static final int TIMER_TICK_MILLISECONDS = 100;
     private static final Color BACKGROUND_COLOR = new Color(41, 41, 41);
     private static final Color FOREGROUND_COLOR = Color.WHITE;
+    private static final Pattern FIRST_PARENTHESIS = Pattern.compile("^[^()（）]*(?:\\(([^()（）\\r\\n]*)\\)|（([^()（）\\r\\n]*)）)");
+    private static final Pattern KANA_AND_ROMAJI = Pattern.compile(
+            "[\\p{IsHiragana}\\p{IsKatakana}][\\p{IsHiragana}\\p{IsKatakana}ーｰ゛゜ﾞﾟ\\p{M}]*\\h*[/／]\\h*"
+                    + "(\\p{IsLatin}[\\p{IsLatin}\\p{M}]*(?:[’' -]\\p{IsLatin}[\\p{IsLatin}\\p{M}]*)*)"
+                    + "(?=\\h*(?:[,，、;；]|$))");
 
     private final VocabularyRepository repository;
     private final EsjConfig config;
     private final int displaySeconds;
+    private final long romajiRevealRemainingNanos;
     private final JPanel contentPanel = new JPanel(new GridBagLayout());
     private final JPanel footerPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
     private final JPanel vocabularyPanel = new JPanel();
@@ -79,14 +87,15 @@ public class StudyWindow extends JDialog {
     private boolean minimized;
     private boolean closed;
     private boolean persistenceFailed;
+    private String maskedDetail;
     private String displayError = "";
 
     /**
-     * 按配置创建固定尺寸的非模态学习对话框，安装通知区域图标并初始化倒计时。
+     * 创建固定尺寸的学习对话框，安装通知区域图标，并准备首轮计时和明细。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/30
+     * @date 2026/12/31
      * @version 1.0.0
      * @param repository 已打开且经过校验的 SQLite 词库
      * @param config 已校验的窗口和显示配置
@@ -98,6 +107,9 @@ public class StudyWindow extends JDialog {
         this.repository = repository;
         this.config = config;
         this.displaySeconds = config.getDisplaySeconds();
+        // 将揭示延迟换算为倒计时阈值，至少保留最后一秒显示罗马字
+        int romajiRevealSeconds = Math.min(config.getRomajiRevealSeconds(), displaySeconds - 1);
+        this.romajiRevealRemainingNanos = (displaySeconds - romajiRevealSeconds) * NANOS_PER_SECOND;
         Image applicationIcon = StudyWindow.loadApplicationIcon();
         this.setIconImage(applicationIcon);
         this.setAlwaysOnTop(config.isAlwaysOnTop());
@@ -124,17 +136,18 @@ public class StudyWindow extends JDialog {
             }
 
             /**
-             * 窗口完成首次屏幕布局后重新计算明细字号和可显示高度。
+             * 窗口首次显示或从托盘恢复时，重新排版并启动可见时间的倒计时。
              * <p>
              *
              * @author Codex
-             * @date 2026/12/28
+             * @date 2026/12/31
              * @version 1.0.0
-             * @param event 窗口首次显示事件
+             * @param event 窗口显示事件
              */
             @Override
             public void componentShown(ComponentEvent event) {
                 StudyWindow.this.refreshDetailWrapping();
+                StudyWindow.this.startCurrentVisit();
             }
         });
         this.addWindowListener(new WindowAdapter() {
@@ -170,7 +183,6 @@ public class StudyWindow extends JDialog {
             this.getOwner().dispose();
             throw new IllegalStateException("无法创建日语学习通知区域图标。", e);
         }
-        this.startCurrentVisit();
     }
 
     /**
@@ -364,7 +376,7 @@ public class StudyWindow extends JDialog {
     }
 
     /**
-     * 注册学习窗口获得焦点时可用的暂停、隐藏到通知区域和历史导航快捷键。
+     * 注册学习窗口获得焦点时可用的暂停、全角空格、隐藏到通知区域和历史导航快捷键。
      * <p>
      *
      * @author Codex
@@ -374,6 +386,8 @@ public class StudyWindow extends JDialog {
     private void registerKeyboardShortcuts() {
         InputMap inputMap = this.getRootPane().getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW);
         inputMap.put(KeyStroke.getKeyStroke("SPACE"), "toggleStudyPause");
+        // 日文输入法可能把空格提交为全角空格字符，将两种空格都映射到暂停动作
+        inputMap.put(KeyStroke.getKeyStroke('\u3000'), "toggleStudyPause");
         inputMap.put(KeyStroke.getKeyStroke("ESCAPE"), "hideToTray");
         inputMap.put(KeyStroke.getKeyStroke("LEFT"), "previousWord");
         inputMap.put(KeyStroke.getKeyStroke("RIGHT"), "nextWord");
@@ -608,7 +622,6 @@ public class StudyWindow extends JDialog {
         this.minimized = false;
         this.toFront();
         this.requestFocus();
-        this.startCurrentVisit();
     }
 
     /**
@@ -791,7 +804,8 @@ public class StudyWindow extends JDialog {
      * @version 1.0.0
      */
     private void startCurrentVisit() {
-        if (this.closed || this.paused || this.minimized || this.persistenceFailed || this.currentVisit.counted) {
+        if (this.closed || this.paused || this.minimized || this.persistenceFailed || this.currentVisit.counted
+                || !this.isShowing() || timer.isRunning()) {
             return;
         }
         this.deadlineNanos = System.nanoTime() + this.currentVisit.remainingNanos;
@@ -800,15 +814,18 @@ public class StudyWindow extends JDialog {
     }
 
     /**
-     * 更新中央词汇文字，并重新计算长明细的居中换行宽度。
+     * 更新当前词汇，按本轮剩余时间准备罗马字遮罩并重新排版。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/31
      * @version 1.0.0
      */
     private void refreshPresentation() {
         this.wordLabel.setText(this.currentVisit.entry.getWord());
+        // 新一轮展示重新遮罩，零秒延迟直接使用原文
+        this.maskedDetail = this.currentVisit.remainingNanos > romajiRevealRemainingNanos
+                ? StudyWindow.maskRomaji(this.currentVisit.entry.getDetail()) : null;
         this.displayError = "";
         this.refreshDetailWrapping();
         this.errorLabel.setText("");
@@ -819,14 +836,15 @@ public class StudyWindow extends JDialog {
     }
 
     /**
-     * 依据窗口宽度重新排版并居中显示当前词汇的原始明细。
+     * 依据窗口宽度排版当前明细，首次显示和窗口重排共用同一遮罩状态。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/31
      * @version 1.0.0
      */
     private void refreshDetailWrapping() {
+        String detail = null == this.maskedDetail ? this.currentVisit.entry.getDetail() : this.maskedDetail;
         float scale = Math.max(0.35f, Math.min(1f, Math.min(this.getWidth() / 360f, this.getHeight() / 210f)));
         int detailWidth = Math.max(160, Math.min(920, this.getWidth() - 72));
         int wordFontSize = Math.max(1, Math.round(this.config.getWordFontSize() * scale));
@@ -864,13 +882,13 @@ public class StudyWindow extends JDialog {
             int availableHeight = contentHeight - this.contentPanel.getInsets().top - this.contentPanel.getInsets().bottom
                     - this.wordLabel.getPreferredSize().height - this.detailLabel.getInsets().top
                     - (this.errorLabel.isVisible() ? this.errorLabel.getPreferredSize().height : 0) - 2;
-            this.fitDetailFont(detailWidth, availableHeight);
+            this.fitDetailFont(detail, detailWidth, availableHeight);
         } else {
             // 首次显示前只设置配置字号，避免 Swing 未完成窗口布局时用临时高度缩小明细
             Font configuredDetailFont = new Font(this.config.getDisplayFontFamily(), Font.PLAIN,
                     this.config.getDetailFontSize());
             this.detailLabel.setFont(configuredDetailFont);
-            this.detailLabel.setText(StudyWindow.formatDetail(this.currentVisit.entry.getDetail(), detailWidth,
+            this.detailLabel.setText(StudyWindow.formatDetail(detail, detailWidth,
                     this.detailLabel.getFontMetrics(configuredDetailFont)));
         }
         this.revalidate();
@@ -878,22 +896,22 @@ public class StudyWindow extends JDialog {
     }
 
     /**
-     * 优先保留配置字号，只有完整折行后的明细高度超出可用空间时才逐级缩字。
+     * 按当前要显示的明细折行，完整高度超出可用空间时逐级缩字。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/31
      * @version 1.0.0
+     * @param detail 当前要显示的明细文本
      * @param detailWidth 折行文字的可用宽度
      * @param availableHeight 折行文字的可用高度
      */
-    private void fitDetailFont(int detailWidth, int availableHeight) {
+    private void fitDetailFont(String detail, int detailWidth, int availableHeight) {
         int fontSize = this.config.getDetailFontSize();
         while (true) {
             Font detailFont = new Font(this.config.getDisplayFontFamily(), Font.PLAIN, fontSize);
             this.detailLabel.setFont(detailFont);
-            this.detailLabel.setText(StudyWindow.formatDetail(this.currentVisit.entry.getDetail(), detailWidth,
-                    this.detailLabel.getFontMetrics(detailFont)));
+            this.detailLabel.setText(StudyWindow.formatDetail(detail, detailWidth, this.detailLabel.getFontMetrics(detailFont)));
 
             // 先检查原字号折行后的完整高度，再决定是否需要缩小字号
             if (this.detailLabel.getPreferredSize().height <= availableHeight || fontSize == 1) {
@@ -901,6 +919,38 @@ public class StudyWindow extends JDialog {
             }
             fontSize--;
         }
+    }
+
+    /**
+     * 遮住首对圆括号内与假名配对的罗马字，保留其他字符和释义。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/31
+     * @version 1.0.0
+     * @param detail 数据库中的原始明细
+     * @return 遮罩后的明细，没有匹配的读音时为 null
+     */
+    private static String maskRomaji(String detail) {
+        Matcher parentheses = FIRST_PARENTHESIS.matcher(detail);
+        if (!parentheses.find()) {
+            return null;
+        }
+
+        // 只查找首对括号中的读音，避免替换后续括号或释义里的英文
+        int contentGroup = parentheses.start(1) >= 0 ? 1 : 2;
+        Matcher reading = KANA_AND_ROMAJI.matcher(detail).region(parentheses.start(contentGroup), parentheses.end(contentGroup));
+        if (!reading.find()) {
+            return null;
+        }
+
+        StringBuilder maskedDetail = new StringBuilder(detail.length());
+        int start = 0;
+        do {
+            maskedDetail.append(detail, start, reading.start(1)).append("*****");
+            start = reading.end(1);
+        } while (reading.find());
+        return maskedDetail.append(detail, start, detail.length()).toString();
     }
 
     /**
@@ -961,18 +1011,19 @@ public class StudyWindow extends JDialog {
     }
 
     /**
-     * 显示暂停前保留的剩余秒数和运行中的向上取整秒数。
+     * 按本轮剩余时间更新倒计时，并在达到阈值时揭示罗马字。
      * <p>
      *
      * @author Codex
-     * @date 2026/12/28
+     * @date 2026/12/31
      * @version 1.0.0
      */
     private void refreshCountdown() {
         long remainingNanos = this.currentVisit.remainingNanos;
-        if (this.timer.isRunning()) {
-            remainingNanos = Math.max(0, this.deadlineNanos - System.nanoTime());
-            this.currentVisit.remainingNanos = remainingNanos;
+        // 达到揭示时间时只切换、重排一次，已结束的展示直接交给换词流程
+        if (null != this.maskedDetail && remainingNanos > 0 && remainingNanos <= romajiRevealRemainingNanos) {
+            this.maskedDetail = null;
+            this.refreshDetailWrapping();
         }
         long remainingSeconds = (remainingNanos + NANOS_PER_SECOND - 1) / NANOS_PER_SECOND;
         this.countdownLabel.setText(Long.toString(remainingSeconds));

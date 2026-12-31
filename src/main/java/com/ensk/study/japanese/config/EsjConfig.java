@@ -12,6 +12,7 @@ import java.util.Properties;
 
 public class EsjConfig {
 
+    private static final int DEFAULT_ROMAJI_REVEAL_SECONDS = 5;
     private static final int DEFAULT_WORD_FONT_SIZE = 21;
     private static final int DEFAULT_DETAIL_FONT_SIZE = 10;
     private static final int DEFAULT_COUNTDOWN_FONT_SIZE = 8;
@@ -26,6 +27,7 @@ public class EsjConfig {
 
     private final Path databasePath;
     private final int displaySeconds;
+    private final int romajiRevealSeconds;
     private final boolean alwaysOnTop;
     private final Dimension windowSize;
     private final Integer windowX;
@@ -47,6 +49,7 @@ public class EsjConfig {
      * @version 1.0.0
      * @param databasePath 数据库绝对路径
      * @param displaySeconds 完整展示时长，单位为秒
+     * @param romajiRevealSeconds 罗马字延迟显示时长，单位为秒
      * @param alwaysOnTop 窗口是否始终置顶
      * @param windowSize 已校验的窗口外框尺寸
      * @param windowX 可选的窗口左上角横坐标
@@ -59,11 +62,12 @@ public class EsjConfig {
      * @param backgroundColor 主界面背景颜色
      * @param textColor 主界面文字颜色
      */
-    private EsjConfig(Path databasePath, int displaySeconds, boolean alwaysOnTop, Dimension windowSize, Integer windowX,
-                      Integer windowY, float windowOpacity, int wordFontSize, int detailFontSize,
-                      int countdownFontSize, String displayFontFamily, Color backgroundColor, Color textColor) {
+    private EsjConfig(Path databasePath, int displaySeconds, int romajiRevealSeconds, boolean alwaysOnTop,
+                      Dimension windowSize, Integer windowX, Integer windowY, float windowOpacity, int wordFontSize,
+                      int detailFontSize, int countdownFontSize, String displayFontFamily, Color backgroundColor, Color textColor) {
         this.databasePath = databasePath;
         this.displaySeconds = displaySeconds;
+        this.romajiRevealSeconds = romajiRevealSeconds;
         this.alwaysOnTop = alwaysOnTop;
         this.windowSize = windowSize;
         this.windowX = windowX;
@@ -78,7 +82,7 @@ public class EsjConfig {
     }
 
     /**
-     * 从启动目录读取 UTF-8 配置，缺省时使用默认词库、窗口属性、展示时长和字体。
+     * 从启动目录读取 UTF-8 配置，缺省时使用默认词库、窗口属性、展示时长、罗马字延迟和字体。
      * <p>
      *
      * @author Codex
@@ -112,6 +116,20 @@ public class EsjConfig {
         if (displaySeconds <= 0) {
             throw new IllegalArgumentException("display.seconds 必须是正整数。");
         }
+
+        // 缺省和留空均使用默认延迟，零秒允许启动时直接显示罗马字
+        String romajiRevealValue = properties.getProperty("display.romaji.reveal.seconds", "").trim();
+        int romajiRevealSeconds;
+        try {
+            romajiRevealSeconds = romajiRevealValue.isEmpty()
+                    ? DEFAULT_ROMAJI_REVEAL_SECONDS : Integer.parseInt(romajiRevealValue);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("display.romaji.reveal.seconds 必须是非负整数。", e);
+        }
+        if (romajiRevealSeconds < 0) {
+            throw new IllegalArgumentException("display.romaji.reveal.seconds 必须是非负整数。");
+        }
+
         String alwaysOnTopValue = properties.getProperty("window.always.on.top", "0").trim();
         boolean alwaysOnTop = "1".equals(alwaysOnTopValue);
         if (!alwaysOnTopValue.isEmpty() && !alwaysOnTop && !"0".equals(alwaysOnTopValue)) {
@@ -139,7 +157,7 @@ public class EsjConfig {
         }
         Color backgroundColor = EsjConfig.readColor(properties, "display.background.color", DEFAULT_BACKGROUND_COLOR);
         Color textColor = EsjConfig.readColor(properties, "display.text.color", DEFAULT_TEXT_COLOR);
-        return new EsjConfig(Path.of(databasePath).toAbsolutePath().normalize(), displaySeconds, alwaysOnTop,
+        return new EsjConfig(Path.of(databasePath).toAbsolutePath().normalize(), displaySeconds, romajiRevealSeconds, alwaysOnTop,
                 new Dimension(windowWidth, windowHeight), windowX, windowY, windowOpacity, wordFontSize,
                 detailFontSize, countdownFontSize, displayFontFamily, backgroundColor, textColor);
     }
@@ -306,6 +324,19 @@ public class EsjConfig {
      */
     public int getDisplaySeconds() {
         return displaySeconds;
+    }
+
+    /**
+     * 返回罗马字在当前单词中延迟揭示的配置时长。
+     * <p>
+     *
+     * @author Codex
+     * @date 2026/12/31
+     * @version 1.0.0
+     * @return 罗马字延迟时长，单位为秒
+     */
+    public int getRomajiRevealSeconds() {
+        return romajiRevealSeconds;
     }
 
     /**
